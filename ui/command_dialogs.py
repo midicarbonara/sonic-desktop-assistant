@@ -1,4 +1,4 @@
-"""Стилизованные диалоговые окна создания и выполнения команд Соника."""
+"""Ретро 16-bit пиксельные окна создания и выполнения команд Соника."""
 
 from pathlib import Path
 from typing import Optional
@@ -26,130 +26,124 @@ from core.command_types import CommandType
 from core.commands import BaseCommand, CommandFactory, ShutdownCommand
 from core.storage import CommandManager
 
+RETRO_FONT = "'Consolas', 'Courier New', monospace"
+
 DIALOG_QSS = (
     "QDialog {"
-    "  background-color: #0B1220;"
+    "  background-color: #0B1026;"
     "  color: #F8FAFC;"
-    "  font-family: 'Segoe UI';"
+    f"  font-family: {RETRO_FONT};"
     "  font-size: 9.5pt;"
     "}"
     "QLabel { color: #E2E8F0; }"
     "QLabel#headerTitle {"
-    "  color: #FFFFFF;"
+    "  color: #FACC15;"
     "  font-size: 13pt;"
     "  font-weight: 700;"
     "}"
-    "QLabel#headerSub { color: #94A3B8; font-size: 9pt; }"
+    "QLabel#headerSub { color: #93C5FD; font-size: 8.5pt; }"
     "QLabel#fieldLabel {"
-    "  color: #CBD5E1;"
+    "  color: #38BDF8;"
     "  font-size: 9pt;"
-    "  font-weight: 600;"
+    "  font-weight: 700;"
     "}"
     "QLabel#hintBox {"
-    "  background-color: #0F1A30;"
-    "  color: #93C5FD;"
-    "  border: 1px solid #1E3A5F;"
-    "  border-radius: 8px;"
-    "  padding: 8px 12px;"
+    "  background-color: #0F1736;"
+    "  color: #FDE68A;"
+    "  border: 2px solid #1E3A8A;"
+    "  border-radius: 2px;"
+    "  padding: 8px 10px;"
     "  font-size: 8.5pt;"
     "}"
     "QFrame#cardFrame {"
-    "  background-color: #111C33;"
-    "  border: 1px solid #223455;"
-    "  border-radius: 12px;"
+    "  background-color: #121A3B;"
+    "  border: 2px solid #38BDF8;"
+    "  border-radius: 2px;"
     "}"
     "QLineEdit, QComboBox {"
-    "  background-color: #0B1220;"
+    "  background-color: #080C1F;"
     "  color: #F8FAFC;"
-    "  border: 1.5px solid #263859;"
-    "  border-radius: 8px;"
-    "  padding: 8px 12px;"
+    "  border: 2px solid #2563EB;"
+    "  border-radius: 2px;"
+    "  padding: 7px 10px;"
     "  font-size: 9.5pt;"
+    "  font-weight: 700;"
     "}"
-    "QLineEdit:focus, QComboBox:focus { border: 1.5px solid #38BDF8; }"
+    "QLineEdit:focus, QComboBox:focus { border: 2px solid #FACC15; }"
     "QComboBox::drop-down { border: none; width: 28px; }"
     "QComboBox QAbstractItemView {"
-    "  background-color: #0F172A;"
+    "  background-color: #0D1229;"
     "  color: #F8FAFC;"
-    "  border: 1px solid #334155;"
-    "  selection-background-color: #2563EB;"
-    "  selection-color: #FFFFFF;"
+    "  border: 2px solid #38BDF8;"
+    "  selection-background-color: #1D4ED8;"
+    "  selection-color: #FACC15;"
     "  padding: 4px;"
     "}"
     "QListWidget {"
-    "  background-color: #111C33;"
-    "  border: 1px solid #223455;"
-    "  border-radius: 12px;"
+    "  background-color: #121A3B;"
+    "  border: 2px solid #38BDF8;"
+    "  border-radius: 2px;"
     "  padding: 6px;"
     "  outline: 0;"
     "}"
     "QListWidget::item {"
-    "  background-color: #0E172A;"
-    "  border: 1px solid #1E293B;"
-    "  border-radius: 10px;"
+    "  background-color: #0B1026;"
+    "  border: 2px solid #1E3A8A;"
+    "  border-radius: 2px;"
     "  margin: 4px 2px;"
     "}"
     "QListWidget::item:hover {"
-    "  background-color: #162440;"
-    "  border: 1px solid #334F7C;"
+    "  background-color: #172554;"
+    "  border: 2px solid #38BDF8;"
     "}"
     "QListWidget::item:selected {"
-    "  background-color: #172B4D;"
-    "  border: 1.5px solid #38BDF8;"
+    "  background-color: #1E3A8A;"
+    "  border: 2px solid #FACC15;"
     "}"
     "QPushButton {"
     "  background-color: #1E293B;"
     "  color: #F8FAFC;"
-    "  border: 1px solid #334155;"
-    "  border-radius: 8px;"
-    "  padding: 8px 16px;"
-    "  font-weight: 600;"
+    "  border: 2px solid #38BDF8;"
+    "  border-radius: 2px;"
+    "  padding: 7px 14px;"
+    "  font-weight: 700;"
     "}"
-    "QPushButton:hover { background-color: #283548; }"
+    "QPushButton:hover { background-color: #2563EB; color: #FACC15; }"
     "QPushButton#primaryBtn {"
-    "  background-color: #2563EB;"
-    "  color: #FFFFFF;"
-    "  border: 1px solid #3B82F6;"
+    "  background-color: #1D4ED8;"
+    "  color: #FACC15;"
+    "  border: 2px solid #FACC15;"
     "}"
-    "QPushButton#primaryBtn:hover { background-color: #1D4ED8; }"
+    "QPushButton#primaryBtn:hover { background-color: #2563EB; color: #FFF; }"
     "QPushButton#dangerBtn {"
-    "  background-color: #3B1822;"
+    "  background-color: #450A0A;"
     "  color: #FCA5A5;"
-    "  border: 1px solid #7F1D1D;"
+    "  border: 2px solid #EF4444;"
     "}"
-    "QPushButton#dangerBtn:hover {"
-    "  background-color: #991B1B;"
-    "  color: #FFFFFF;"
-    "}"
+    "QPushButton#dangerBtn:hover { background-color: #B91C1C; color: #FFF; }"
     "QPushButton#warnBtn {"
-    "  background-color: #3B280D;"
-    "  color: #FCD34D;"
-    "  border: 1px solid #92400E;"
+    "  background-color: #451A03;"
+    "  color: #FDE68A;"
+    "  border: 2px solid #F59E0B;"
     "}"
-    "QPushButton#warnBtn:hover {"
-    "  background-color: #B45309;"
-    "  color: #FFFFFF;"
-    "}"
+    "QPushButton#warnBtn:hover { background-color: #B45309; color: #FFF; }"
     "QPushButton#ghostBtn {"
-    "  background-color: transparent;"
-    "  color: #94A3B8;"
-    "  border: 1px solid #263859;"
+    "  background-color: #0B1026;"
+    "  color: #93C5FD;"
+    "  border: 2px solid #334155;"
     "}"
-    "QPushButton#ghostBtn:hover {"
-    "  background-color: #162238;"
-    "  color: #F8FAFC;"
-    "}"
+    "QPushButton#ghostBtn:hover { border: 2px solid #38BDF8; color: #FFF; }"
 )
 
 BADGE_STYLES = {
-    CommandType.OPEN_FOLDER: ("ПАПКА", "#1E3A8A", "#93C5FD", "#2563EB"),
-    CommandType.OPEN_FILE: ("ФАЙЛ", "#064E3B", "#6EE7B7", "#059669"),
-    CommandType.OPEN_URL: ("САЙТ", "#4C1D95", "#C4B5FD", "#7C3AED"),
-    CommandType.LAUNCH_APP: ("ПРОГРАММА", "#155E75", "#67E8F9", "#0891B2"),
-    CommandType.REMINDER: ("ТАЙМЕР", "#78350F", "#FDE68A", "#D97706"),
-    CommandType.LOCK_PC: ("ЭКРАН", "#334155", "#E2E8F0", "#64748B"),
-    CommandType.RESTART: ("РЕСТАРТ", "#7C2D12", "#FDBA74", "#EA580C"),
-    CommandType.SHUTDOWN: ("ПИТАНИЕ", "#7F1D1D", "#FCA5A5", "#DC2626"),
+    CommandType.OPEN_FOLDER: ("ПАПКА", "#1E3A8A", "#93C5FD", "#38BDF8"),
+    CommandType.OPEN_FILE: ("ФАЙЛ", "#064E3B", "#6EE7B7", "#22C55E"),
+    CommandType.OPEN_URL: ("САЙТ", "#4C1D95", "#DDD6FE", "#A855F7"),
+    CommandType.LAUNCH_APP: ("ПРОГ", "#155E75", "#67E8F9", "#06B6D4"),
+    CommandType.REMINDER: ("ТАЙМЕР", "#78350F", "#FDE68A", "#FACC15"),
+    CommandType.LOCK_PC: ("ЭКРАН", "#1E293B", "#E2E8F0", "#94A3B8"),
+    CommandType.RESTART: ("РЕСТАРТ", "#7C2D12", "#FDBA74", "#F97316"),
+    CommandType.SHUTDOWN: ("ПИТАНИЕ", "#7F1D1D", "#FCA5A5", "#EF4444"),
 }
 
 
@@ -170,28 +164,28 @@ def _build_header(
     subtitle: str,
     icon_path: Optional[Path] = None,
 ) -> QWidget:
-    """Создаёт верхний заголовок диалога с аватаром Соника."""
+    """Создаёт ретро-аркадную шапку диалога с пиксельным Соником."""
     box = QWidget()
     row = QHBoxLayout(box)
     row.setContentsMargins(0, 0, 0, 4)
     row.setSpacing(12)
 
     badge = QLabel()
-    badge.setFixedSize(44, 44)
+    badge.setFixedSize(48, 48)
     badge.setAlignment(Qt.AlignmentFlag.AlignCenter)
     badge.setStyleSheet(
-        "background-color: #162544;"
-        "border: 1.5px solid #38BDF8;"
-        "border-radius: 22px;"
-        "color: #38BDF8;"
+        "background-color: #121A3B;"
+        "border: 2px solid #FACC15;"
+        "border-radius: 2px;"
+        "color: #FACC15;"
         "font-size: 16pt;"
     )
     if icon_path is not None and icon_path.is_file():
         pix = QPixmap(str(icon_path)).scaled(
-            32,
-            32,
+            40,
+            40,
             Qt.AspectRatioMode.KeepAspectRatio,
-            Qt.TransformationMode.SmoothTransformation,
+            Qt.TransformationMode.FastTransformation,
         )
         badge.setPixmap(pix)
     else:
@@ -213,37 +207,37 @@ def _build_header(
 def _format_card_detail(cmd: BaseCommand) -> str:
     """Форматирует подпись параметра для карточки команды."""
     if cmd.command_type == CommandType.SHUTDOWN:
-        return f"Таймер выключения: {cmd.option or '30'} сек."
+        return f"ТАЙМЕР ВЫКЛ: {cmd.option or '30'} СЕК."
     if cmd.command_type == CommandType.RESTART:
-        return f"Таймер перезагрузки: {cmd.option or '30'} сек."
+        return f"ТАЙМЕР РЕСТАРТА: {cmd.option or '30'} СЕК."
     if cmd.command_type == CommandType.LOCK_PC:
-        return "Мгновенная блокировка экрана Windows"
+        return "БЛОКИРОВКА ЭКРАНА WINDOWS (WIN+L)"
     if cmd.command_type == CommandType.REMINDER:
-        return f"Напоминание: {cmd.option}"
+        return f"НАПОМИНАНИЕ: {cmd.option}"
     detail = cmd.option
-    if len(detail) > 58:
-        detail = "..." + detail[-55:]
+    if len(detail) > 54:
+        detail = "..." + detail[-51:]
     return detail
 
 
 def _make_command_card(cmd: BaseCommand) -> QWidget:
-    """Создаёт карточку команды с цветным бейджем типа и описанием."""
+    """Создаёт ретро-карточку команды с пиксельным бейджем типа."""
     card = QWidget()
     card.setStyleSheet("background: transparent;")
     row = QHBoxLayout(card)
-    row.setContentsMargins(12, 10, 12, 10)
+    row.setContentsMargins(10, 8, 10, 8)
     row.setSpacing(12)
 
     tag, bg_col, fg_col, brd_col = BADGE_STYLES[cmd.command_type]
-    pill = QLabel(tag)
-    pill.setFixedSize(88, 26)
+    pill = QLabel(f"[{tag}]")
+    pill.setFixedSize(92, 26)
     pill.setAlignment(Qt.AlignmentFlag.AlignCenter)
     pill.setStyleSheet(
         f"background-color: {bg_col};"
         f"color: {fg_col};"
-        f"border: 1px solid {brd_col};"
-        "border-radius: 13px;"
-        "font-size: 7.5pt;"
+        f"border: 2px solid {brd_col};"
+        "border-radius: 1px;"
+        "font-size: 8pt;"
         "font-weight: 700;"
     )
     row.addWidget(pill)
@@ -255,7 +249,7 @@ def _make_command_card(cmd: BaseCommand) -> QWidget:
         "color: #F8FAFC; font-size: 10pt; font-weight: 700;"
     )
     sub = QLabel(_format_card_detail(cmd))
-    sub.setStyleSheet("color: #94A3B8; font-size: 8.5pt;")
+    sub.setStyleSheet("color: #93C5FD; font-size: 8.5pt;")
     info.addWidget(title)
     info.addWidget(sub)
     row.addLayout(info, stretch=1)
@@ -263,7 +257,7 @@ def _make_command_card(cmd: BaseCommand) -> QWidget:
 
 
 class CreateCommandDialog(QDialog):
-    """Стилизованное окно создания новой пользовательской команды."""
+    """Ретро 16-bit окно создания новой пользовательской команды."""
 
     def __init__(
         self,
@@ -274,10 +268,10 @@ class CreateCommandDialog(QDialog):
         super().__init__(parent)
         self._manager = manager
         self._icon_path = icon_path
-        self.setWindowTitle("Новая команда — Соник")
+        self.setWindowTitle("НОВАЯ КОМАНДА // 16-BIT SONIC")
         if icon_path is not None and icon_path.is_file():
             self.setWindowIcon(QIcon(str(icon_path)))
-        self.setMinimumWidth(530)
+        self.setMinimumWidth(540)
         self.setStyleSheet(DIALOG_QSS)
         self._build_ui()
         self._on_type_changed()
@@ -285,13 +279,13 @@ class CreateCommandDialog(QDialog):
 
     def _build_ui(self) -> None:
         root = QVBoxLayout(self)
-        root.setContentsMargins(20, 18, 20, 18)
-        root.setSpacing(14)
+        root.setContentsMargins(18, 16, 18, 16)
+        root.setSpacing(12)
 
         root.addWidget(
             _build_header(
-                "Создание новой команды",
-                "Доступно 8 типов действий: файлы, сайты, программы и питание",
+                "СОЗДАНИЕ НОВОЙ КОМАНДЫ",
+                "8 ТИПОВ ДЕЙСТВИЙ: ФАЙЛЫ, САЙТЫ, ПРОГРАММЫ, ТАЙМЕР И ПИТАНИЕ",
                 self._icon_path,
             )
         )
@@ -299,17 +293,17 @@ class CreateCommandDialog(QDialog):
         card = QFrame()
         card.setObjectName("cardFrame")
         card_layout = QVBoxLayout(card)
-        card_layout.setContentsMargins(16, 16, 16, 16)
-        card_layout.setSpacing(10)
+        card_layout.setContentsMargins(14, 14, 14, 14)
+        card_layout.setSpacing(9)
 
-        lbl_name = QLabel("Название команды")
+        lbl_name = QLabel("> НАЗВАНИЕ КОМАНДЫ")
         lbl_name.setObjectName("fieldLabel")
         self.name_edit = QLineEdit()
         self.name_edit.setPlaceholderText("Например: Открыть курсовую")
         card_layout.addWidget(lbl_name)
         card_layout.addWidget(self.name_edit)
 
-        lbl_type = QLabel("Тип действия")
+        lbl_type = QLabel("> ТИП ДЕЙСТВИЯ")
         lbl_type.setObjectName("fieldLabel")
         self.type_combo = QComboBox()
         for cmd_type in CommandType:
@@ -318,15 +312,15 @@ class CreateCommandDialog(QDialog):
         card_layout.addWidget(lbl_type)
         card_layout.addWidget(self.type_combo)
 
-        self.option_label = QLabel("Путь к папке")
+        self.option_label = QLabel("> ПУТЬ К ПАПКЕ")
         self.option_label.setObjectName("fieldLabel")
         card_layout.addWidget(self.option_label)
 
         option_row = QHBoxLayout()
         option_row.setSpacing(8)
         self.option_edit = QLineEdit()
-        self.browse_btn = QPushButton("Обзор...")
-        self.browse_btn.setFixedWidth(104)
+        self.browse_btn = QPushButton("ОБЗОР...")
+        self.browse_btn.setFixedWidth(106)
         self.browse_btn.clicked.connect(self._on_browse)
         option_row.addWidget(self.option_edit, stretch=1)
         option_row.addWidget(self.browse_btn)
@@ -341,10 +335,10 @@ class CreateCommandDialog(QDialog):
 
         buttons = QHBoxLayout()
         buttons.addStretch()
-        cancel_btn = QPushButton("Отмена")
+        cancel_btn = QPushButton("ОТМЕНА")
         cancel_btn.setObjectName("ghostBtn")
         cancel_btn.clicked.connect(self.reject)
-        save_btn = QPushButton("Сохранить команду")
+        save_btn = QPushButton("СОХРАНИТЬ")
         save_btn.setObjectName("primaryBtn")
         save_btn.setDefault(True)
         save_btn.clicked.connect(self._on_save)
@@ -360,7 +354,7 @@ class CreateCommandDialog(QDialog):
         self.option_label.show()
         self.option_edit.show()
         if cmd_type == CommandType.OPEN_FOLDER:
-            self.option_label.setText("Путь к папке")
+            self.option_label.setText("> ПУТЬ К ПАПКЕ")
             self.option_edit.setPlaceholderText("Выберите каталог на диске")
             self.option_edit.setText("")
             self.browse_btn.show()
@@ -368,7 +362,7 @@ class CreateCommandDialog(QDialog):
                 "Откроет выбранную папку в Проводнике Windows одним кликом."
             )
         elif cmd_type == CommandType.OPEN_FILE:
-            self.option_label.setText("Путь к файлу")
+            self.option_label.setText("> ПУТЬ К ФАЙЛУ")
             self.option_edit.setPlaceholderText("Выберите документ или файл")
             self.option_edit.setText("")
             self.browse_btn.show()
@@ -376,7 +370,7 @@ class CreateCommandDialog(QDialog):
                 "Откроет файл в программе по умолчанию (Word, PDF, код и др.)."
             )
         elif cmd_type == CommandType.OPEN_URL:
-            self.option_label.setText("Адрес сайта (URL)")
+            self.option_label.setText("> АДРЕС САЙТА (URL)")
             self.option_edit.setPlaceholderText("https://e.sfu-kras.ru/")
             self.option_edit.setText("")
             self.browse_btn.hide()
@@ -384,7 +378,7 @@ class CreateCommandDialog(QDialog):
                 "Откроет указанную страницу в основном браузере."
             )
         elif cmd_type == CommandType.LAUNCH_APP:
-            self.option_label.setText("Программа или путь к .exe")
+            self.option_label.setText("> ПРОГРАММА ИЛИ ПУТЬ К .EXE")
             self.option_edit.setPlaceholderText(
                 "Например: calc, notepad, mspaint или путь к .exe"
             )
@@ -394,13 +388,13 @@ class CreateCommandDialog(QDialog):
                 "Запустит системную утилиту (calc, notepad) или любой .exe."
             )
         elif cmd_type == CommandType.REMINDER:
-            self.option_label.setText("Время и текст (сек: сообщение)")
+            self.option_label.setText("> ВРЕМЯ И ТЕКСТ (СЕК: СООБЩЕНИЕ)")
             self.option_edit.setPlaceholderText("10: Пора сделать перерыв!")
             self.option_edit.setText("5: Пора на защиту!")
             self.browse_btn.hide()
             self.hint_label.setText(
-                "Через заданное число секунд Соник подпрыгнет и выведет "
-                "твоё напоминание прямо поверх всех окон."
+                "Через заданное число секунд Соник сделает Spin-Dash и "
+                "выведет твоё напоминание поверх всех окон."
             )
         elif cmd_type == CommandType.LOCK_PC:
             self.option_label.hide()
@@ -411,7 +405,7 @@ class CreateCommandDialog(QDialog):
                 "Мгновенно заблокирует экран Windows (аналог Win+L)."
             )
         elif cmd_type == CommandType.RESTART:
-            self.option_label.setText("Задержка перезагрузки (секунд)")
+            self.option_label.setText("> ЗАДЕРЖКА ПЕРЕЗАГРУЗКИ (СЕК)")
             self.option_edit.setPlaceholderText("От 5 до 3600 секунд")
             self.option_edit.setText("30")
             self.browse_btn.hide()
@@ -420,7 +414,7 @@ class CreateCommandDialog(QDialog):
                 "Таймер всегда можно отменить."
             )
         else:
-            self.option_label.setText("Задержка выключения (секунд)")
+            self.option_label.setText("> ЗАДЕРЖКА ВЫКЛЮЧЕНИЯ (СЕК)")
             self.option_edit.setPlaceholderText("От 5 до 3600 секунд")
             self.option_edit.setText("30")
             self.browse_btn.hide()
@@ -457,7 +451,7 @@ class CreateCommandDialog(QDialog):
 
 
 class RunCommandDialog(QDialog):
-    """Стилизованное окно карточек команд с поиском, запуском и удалением."""
+    """Ретро 16-bit окно карточек команд с поиском, запуском и удалением."""
 
     command_executed = pyqtSignal(object)
 
@@ -470,10 +464,10 @@ class RunCommandDialog(QDialog):
         super().__init__(parent)
         self._manager = manager
         self._icon_path = icon_path
-        self.setWindowTitle("Команды помощника — Соник")
+        self.setWindowTitle("КОМАНДЫ // 16-BIT SONIC")
         if icon_path is not None and icon_path.is_file():
             self.setWindowIcon(QIcon(str(icon_path)))
-        self.setMinimumSize(600, 460)
+        self.setMinimumSize(610, 460)
         self.setStyleSheet(DIALOG_QSS)
         self._build_ui()
         self.reload_list()
@@ -481,20 +475,20 @@ class RunCommandDialog(QDialog):
 
     def _build_ui(self) -> None:
         root = QVBoxLayout(self)
-        root.setContentsMargins(20, 18, 20, 18)
-        root.setSpacing(12)
+        root.setContentsMargins(18, 16, 18, 16)
+        root.setSpacing(10)
 
         root.addWidget(
             _build_header(
-                "Управление командами",
-                "Двойной клик по карточке сразу запускает выбранное действие",
+                "УПРАВЛЕНИЕ КОМАНДАМИ",
+                "ДВОЙНОЙ КЛИК ПО КАРТОЧКЕ СРАЗУ ЗАПУСКАЕТ ДЕЙСТВИЕ",
                 self._icon_path,
             )
         )
 
         self.search_edit = QLineEdit()
         self.search_edit.setPlaceholderText(
-            "Поиск команды по названию, типу или пути..."
+            "> ПОИСК ПО НАЗВАНИЮ, ТИПУ ИЛИ ПУТИ..."
         )
         self.search_edit.textChanged.connect(self.reload_list)
         root.addWidget(self.search_edit)
@@ -509,20 +503,20 @@ class RunCommandDialog(QDialog):
         buttons = QHBoxLayout()
         buttons.setSpacing(8)
 
-        run_btn = QPushButton("▶  Выполнить")
+        run_btn = QPushButton("▶ ВЫПОЛНИТЬ")
         run_btn.setObjectName("primaryBtn")
         run_btn.setDefault(True)
         run_btn.clicked.connect(self._on_run)
 
-        del_btn = QPushButton("Удалить")
+        del_btn = QPushButton("УДАЛИТЬ")
         del_btn.setObjectName("dangerBtn")
         del_btn.clicked.connect(self._on_delete)
 
-        cancel_sd_btn = QPushButton("Отменить выкл.")
+        cancel_sd_btn = QPushButton("ОТМЕНИТЬ ВЫКЛ.")
         cancel_sd_btn.setObjectName("warnBtn")
         cancel_sd_btn.clicked.connect(self._on_cancel_shutdown)
 
-        close_btn = QPushButton("Закрыть")
+        close_btn = QPushButton("ЗАКРЫТЬ")
         close_btn.setObjectName("ghostBtn")
         close_btn.clicked.connect(self.accept)
 

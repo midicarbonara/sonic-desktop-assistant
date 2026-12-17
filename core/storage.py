@@ -29,6 +29,7 @@ class AssistantSettings:
     pos_x: int = 1100
     pos_y: int = 460
     scale: float = 1.0
+    roam_enabled: bool = True
     api_key: str = ""
     api_base_url: str = DEFAULT_API_URL
     api_model: str = DEFAULT_API_MODEL
@@ -55,6 +56,7 @@ class SettingsManager:
                 pos_x=int(raw.get("pos_x", 1100)),
                 pos_y=int(raw.get("pos_y", 460)),
                 scale=clamp_scale(raw.get("scale", 1.0)),
+                roam_enabled=bool(raw.get("roam_enabled", True)),
                 api_key=str(raw.get("api_key", "")),
                 api_base_url=str(
                     raw.get("api_base_url", DEFAULT_API_URL)
