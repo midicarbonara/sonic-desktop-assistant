@@ -10,6 +10,8 @@ from core.commands import BaseCommand, CommandFactory
 
 MIN_SCALE = 0.6
 MAX_SCALE = 1.6
+DEFAULT_API_URL = "https://openai.api.proxyapi.ru/v1/chat/completions"
+DEFAULT_API_MODEL = "openai/gpt-5.6-luna"
 
 
 def clamp_scale(value: float) -> float:
@@ -19,7 +21,7 @@ def clamp_scale(value: float) -> float:
 
 @dataclass
 class AssistantSettings:
-    """Настройки внешнего вида, размера и поведения персонажа."""
+    """Настройки внешнего вида, размера, поведения и ИИ-чата персонажа."""
 
     name: str = "Соник"
     image_path: str = ""
@@ -27,6 +29,9 @@ class AssistantSettings:
     pos_x: int = 1100
     pos_y: int = 460
     scale: float = 1.0
+    api_key: str = ""
+    api_base_url: str = DEFAULT_API_URL
+    api_model: str = DEFAULT_API_MODEL
 
 
 class SettingsManager:
@@ -50,6 +55,11 @@ class SettingsManager:
                 pos_x=int(raw.get("pos_x", 1100)),
                 pos_y=int(raw.get("pos_y", 460)),
                 scale=clamp_scale(raw.get("scale", 1.0)),
+                api_key=str(raw.get("api_key", "")),
+                api_base_url=str(
+                    raw.get("api_base_url", DEFAULT_API_URL)
+                ),
+                api_model=str(raw.get("api_model", DEFAULT_API_MODEL)),
             )
         except (OSError, ValueError, TypeError):
             return AssistantSettings()
@@ -64,8 +74,15 @@ class SettingsManager:
         )
 
     def reset_defaults(self) -> None:
-        """Сбрасывает настройки обратно к Сонику по умолчанию."""
-        self.settings = AssistantSettings()
+        """Сбрасывает внешний вид к Сонику по умолчанию, сохраняя API-ключ."""
+        saved_key = self.settings.api_key
+        saved_url = self.settings.api_base_url
+        saved_model = self.settings.api_model
+        self.settings = AssistantSettings(
+            api_key=saved_key,
+            api_base_url=saved_url,
+            api_model=saved_model,
+        )
         self.save()
 
 

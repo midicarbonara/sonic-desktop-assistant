@@ -1,4 +1,4 @@
-"""Виджет персонажа Соника: фиксированный холст, масштаб и живая анимация."""
+"""Виджет персонажа Соника: фиксированный холст, ИИ-чат и живая анимация."""
 
 import math
 from pathlib import Path
@@ -18,11 +18,16 @@ from PyQt6.QtGui import QAction, QColor, QMouseEvent, QPixmap, QWheelEvent
 from PyQt6.QtWidgets import (
     QApplication,
     QFileDialog,
+    QFrame,
     QGraphicsDropShadowEffect,
     QGraphicsOpacityEffect,
+    QHBoxLayout,
     QInputDialog,
     QLabel,
+    QLineEdit,
     QMenu,
+    QPushButton,
+    QScrollArea,
     QVBoxLayout,
     QWidget,
 )
@@ -57,6 +62,19 @@ MENU_QSS = (
     "}"
 )
 
+SCROLL_QSS = (
+    "QScrollArea { background: transparent; border: none; }"
+    "QScrollBar:vertical {"
+    "  background: transparent; width: 5px; margin: 2px 0;"
+    "}"
+    "QScrollBar::handle:vertical {"
+    "  background: rgba(56, 189, 248, 160); border-radius: 2px;"
+    "}"
+    "QScrollBar::add-line:vertical, QScrollBar::sub-line:vertical {"
+    "  height: 0px;"
+    "}"
+)
+
 
 class CharacterWidget(QWidget):
     """Окно персонажа без рамки поверх остальных окон (паттерн Observer)."""
@@ -64,14 +82,18 @@ class CharacterWidget(QWidget):
     run_requested = pyqtSignal()
     create_requested = pyqtSignal()
     quick_run_requested = pyqtSignal(str)
+    ai_prompt_submitted = pyqtSignal(str)
+    ai_clear_requested = pyqtSignal()
+    ai_config_requested = pyqtSignal()
     hide_requested = pyqtSignal()
     quit_requested = pyqtSignal()
 
     BASE_SPRITE_W = 196
     BASE_SPRITE_H = 188
-    BUBBLE_SLOT_H = 92
+    BUBBLE_SLOT_W = 304
+    BUBBLE_SLOT_H = 144
     JUMP_HEADROOM = 24
-    NAME_BADGE_H = 30
+    CHAT_BAR_H = 38
 
     def __init__(
         self,
@@ -95,6 +117,7 @@ class CharacterWidget(QWidget):
         self._current_pose = "idle"
         self._idle_phase = 0.0
         self._next_idle_action = "ring"
+        self._ai_busy = False
 
         self.setWindowFlags(
             Qt.WindowType.FramelessWindowHint
@@ -109,12 +132,10 @@ class CharacterWidget(QWidget):
         self._bubble_timer.setSingleShot(True)
         self._bubble_timer.timeout.connect(self.hide_speech)
 
-        # Плавная пассивная анимация «дыхания» спрайта (без смещения окна)
         self._breathe_timer = QTimer(self)
         self._breathe_timer.timeout.connect(self._on_breathe_tick)
         self._breathe_timer.start(45)
 
-        # Автоматическая смена пассивных поз: крутит кольцо / зевает
         self._pose_timer = QTimer(self)
         self._pose_timer.setSingleShot(True)
         self._pose_timer.timeout.connect(self._on_idle_pose_timeout)
@@ -132,41 +153,80 @@ class CharacterWidget(QWidget):
         layout.setSpacing(4)
         layout.setAlignment(Qt.AlignmentFlag.AlignHCenter)
 
-        # 1. Фиксированный верхний слот для облачка (окно никогда не дёргается)
+        # 1. Фиксированный верхний слот для облачка (под шутки и ответы ИИ)
         self.bubble_slot = QWidget(self)
-        self.bubble_slot.setFixedSize(280, self.BUBBLE_SLOT_H)
-        bubble_layout = QVBoxLayout(self.bubble_slot)
-        bubble_layout.setContentsMargins(4, 2, 4, 2)
-        bubble_layout.setAlignment(
+        self.bubble_slot.setFixedSize(self.BUBBLE_SLOT_W, self.BUBBLE_SLOT_H)
+        bubble_slot_lay = QVBoxLayout(self.bubble_slot)
+        bubble_slot_lay.setContentsMargins(2, 2, 2, 2)
+        bubble_slot_lay.setAlignment(
             Qt.AlignmentFlag.AlignBottom | Qt.AlignmentFlag.AlignHCenter
         )
 
-        self.speech_label = QLabel(self.bubble_slot)
-        self.speech_label.setWordWrap(True)
-        self.speech_label.setMinimumWidth(210)
-        self.speech_label.setMaximumWidth(272)
-        self.speech_label.setAlignment(Qt.AlignmentFlag.AlignCenter)
-        self.speech_label.setStyleSheet(
-            "QLabel {"
+        self.bubble_frame = QFrame(self.bubble_slot)
+        self.bubble_frame.setFixedWidth(self.BUBBLE_SLOT_W - 6)
+        self.bubble_frame.setStyleSheet(
+            "QFrame {"
             "  background-color: qlineargradient("
             "    x1:0, y1:0, x2:1, y2:1,"
-            "    stop:0 rgba(15, 23, 42, 244),"
-            "    stop:1 rgba(30, 58, 138, 240)"
+            "    stop:0 rgba(15, 23, 42, 246),"
+            "    stop:1 rgba(30, 58, 138, 242)"
             "  );"
-            "  color: #F8FAFC;"
             "  border: 1.5px solid #38BDF8;"
             "  border-radius: 14px;"
-            "  padding: 9px 14px;"
+            "}"
+        )
+        b_row = QHBoxLayout(self.bubble_frame)
+        b_row.setContentsMargins(10, 7, 6, 7)
+        b_row.setSpacing(4)
+
+        self.speech_scroll = QScrollArea(self.bubble_frame)
+        self.speech_scroll.setWidgetResizable(True)
+        self.speech_scroll.setHorizontalScrollBarPolicy(
+            Qt.ScrollBarPolicy.ScrollBarAlwaysOff
+        )
+        self.speech_scroll.setStyleSheet(SCROLL_QSS)
+
+        self.speech_label = QLabel()
+        self.speech_label.setWordWrap(True)
+        self.speech_label.setAlignment(
+            Qt.AlignmentFlag.AlignLeft | Qt.AlignmentFlag.AlignVCenter
+        )
+        self.speech_label.setTextInteractionFlags(
+            Qt.TextInteractionFlag.TextSelectableByMouse
+        )
+        self.speech_label.setStyleSheet(
+            "QLabel {"
+            "  background: transparent;"
+            "  border: none;"
+            "  color: #F8FAFC;"
             "  font-family: 'Segoe UI';"
             "  font-size: 9pt;"
             "  font-weight: 600;"
             "}"
         )
-        self._bubble_opacity = QGraphicsOpacityEffect(self.speech_label)
+        self.speech_scroll.setWidget(self.speech_label)
+        b_row.addWidget(self.speech_scroll, stretch=1)
+
+        self.close_bubble_btn = QPushButton("✕", self.bubble_frame)
+        self.close_bubble_btn.setFixedSize(18, 18)
+        self.close_bubble_btn.setCursor(Qt.CursorShape.PointingHandCursor)
+        self.close_bubble_btn.setStyleSheet(
+            "QPushButton {"
+            "  background: transparent; border: none;"
+            "  color: #94A3B8; font-size: 8.5pt; font-weight: 700;"
+            "}"
+            "QPushButton:hover { color: #FFFFFF; }"
+        )
+        self.close_bubble_btn.clicked.connect(self.hide_speech)
+        b_row.addWidget(
+            self.close_bubble_btn, alignment=Qt.AlignmentFlag.AlignTop
+        )
+
+        self._bubble_opacity = QGraphicsOpacityEffect(self.bubble_frame)
         self._bubble_opacity.setOpacity(0.0)
-        self.speech_label.setGraphicsEffect(self._bubble_opacity)
-        self.speech_label.hide()
-        bubble_layout.addWidget(self.speech_label)
+        self.bubble_frame.setGraphicsEffect(self._bubble_opacity)
+        self.bubble_frame.hide()
+        bubble_slot_lay.addWidget(self.bubble_frame)
         layout.addWidget(
             self.bubble_slot, alignment=Qt.AlignmentFlag.AlignHCenter
         )
@@ -188,30 +248,84 @@ class CharacterWidget(QWidget):
             self.sprite_stage, alignment=Qt.AlignmentFlag.AlignHCenter
         )
 
-        # 3. Нижний бейдж имени персонажа
-        self.name_label = QLabel(self)
-        self.name_label.setFixedHeight(self.NAME_BADGE_H)
-        self.name_label.setAlignment(Qt.AlignmentFlag.AlignCenter)
-        self.name_label.setStyleSheet(
-            "QLabel {"
-            "  background-color: rgba(15, 23, 42, 235);"
-            "  color: #E2E8F0;"
-            "  border: 1px solid #38BDF8;"
-            "  border-radius: 15px;"
-            "  padding: 0px 16px;"
-            "  font-family: 'Segoe UI';"
-            "  font-size: 9pt;"
-            "  font-weight: 700;"
+        # 3. Встроенная строка быстрого ИИ-чата прямо под Соником
+        self.chat_bar = QFrame(self)
+        self.chat_bar.setFixedSize(284, self.CHAT_BAR_H)
+        self.chat_bar.setStyleSheet(
+            "QFrame {"
+            "  background-color: rgba(15, 23, 42, 242);"
+            "  border: 1.5px solid #38BDF8;"
+            "  border-radius: 19px;"
             "}"
         )
-        badge_shadow = QGraphicsDropShadowEffect(self.name_label)
-        badge_shadow.setBlurRadius(14)
-        badge_shadow.setOffset(0, 3)
-        badge_shadow.setColor(QColor(2, 6, 23, 160))
-        self.name_label.setGraphicsEffect(badge_shadow)
-        layout.addWidget(
-            self.name_label, alignment=Qt.AlignmentFlag.AlignHCenter
+        chat_shadow = QGraphicsDropShadowEffect(self.chat_bar)
+        chat_shadow.setBlurRadius(16)
+        chat_shadow.setOffset(0, 4)
+        chat_shadow.setColor(QColor(2, 6, 23, 175))
+        self.chat_bar.setGraphicsEffect(chat_shadow)
+
+        c_row = QHBoxLayout(self.chat_bar)
+        c_row.setContentsMargins(12, 3, 5, 3)
+        c_row.setSpacing(6)
+
+        self.chat_input = QLineEdit(self.chat_bar)
+        self.chat_input.setPlaceholderText("⚡ Спроси у Соника...")
+        self.chat_input.setStyleSheet(
+            "QLineEdit {"
+            "  background: transparent;"
+            "  border: none;"
+            "  color: #F8FAFC;"
+            "  font-family: 'Segoe UI';"
+            "  font-size: 9pt;"
+            "  font-weight: 500;"
+            "}"
         )
+        self.chat_input.returnPressed.connect(self._submit_ai_prompt)
+        c_row.addWidget(self.chat_input, stretch=1)
+
+        self.send_btn = QPushButton("➤", self.chat_bar)
+        self.send_btn.setFixedSize(28, 28)
+        self.send_btn.setCursor(Qt.CursorShape.PointingHandCursor)
+        self.send_btn.setToolTip("Отправить вопрос Сонику (Enter)")
+        self.send_btn.setStyleSheet(
+            "QPushButton {"
+            "  background-color: #2563EB;"
+            "  color: #FFFFFF;"
+            "  border: none;"
+            "  border-radius: 14px;"
+            "  font-size: 10pt;"
+            "  font-weight: 700;"
+            "}"
+            "QPushButton:hover { background-color: #3B82F6; }"
+            "QPushButton:disabled { background-color: #334155; }"
+        )
+        self.send_btn.clicked.connect(self._submit_ai_prompt)
+        c_row.addWidget(self.send_btn)
+
+        layout.addWidget(
+            self.chat_bar, alignment=Qt.AlignmentFlag.AlignHCenter
+        )
+
+    def _submit_ai_prompt(self) -> None:
+        if self._ai_busy:
+            return
+        text = self.chat_input.text().strip()
+        if not text:
+            return
+        self.chat_input.clear()
+        self.ai_prompt_submitted.emit(text)
+
+    def set_chat_busy(self, busy: bool) -> None:
+        """Переключает состояние строки ИИ-чата на время запроса."""
+        self._ai_busy = busy
+        self.send_btn.setEnabled(not busy)
+        self.chat_input.setEnabled(not busy)
+        self.send_btn.setText("…" if busy else "➤")
+        if busy:
+            self.set_pose("ring")
+        else:
+            self.set_pose("idle")
+            self._schedule_next_idle_pose()
 
     def _is_jumping(self) -> bool:
         return (
@@ -268,7 +382,7 @@ class CharacterWidget(QWidget):
 
     def _on_idle_pose_timeout(self) -> None:
         """Чередует пассивные позы: крутит кольцо на пальце / зевает."""
-        if not self._using_default_sonic() or self._dragging:
+        if not self._using_default_sonic() or self._dragging or self._ai_busy:
             self._schedule_next_idle_pose()
             return
 
@@ -322,8 +436,8 @@ class CharacterWidget(QWidget):
         )
         self.image_label.move(self._sprite_base_pos)
 
-        canvas_w = max(296, stage_w + 16)
-        canvas_h = self.BUBBLE_SLOT_H + stage_h + self.NAME_BADGE_H + 22
+        canvas_w = max(self.BUBBLE_SLOT_W + 16, stage_w + 16)
+        canvas_h = self.BUBBLE_SLOT_H + stage_h + self.CHAT_BAR_H + 22
         self.setFixedSize(canvas_w, canvas_h)
 
         if keep_anchor:
@@ -365,11 +479,26 @@ class CharacterWidget(QWidget):
             self.say(f"Размер обновлён: {pct}%!", duration_ms=2200)
 
     def apply_settings(self) -> None:
-        """Обновляет изображение, позы и подпись согласно настройкам."""
+        """Обновляет изображение, позы и подсказку в строке чата."""
         self._rebuild_pose_cache()
         self.set_pose(self._current_pose)
         name = self._settings_mgr.settings.name
-        self.name_label.setText(f"⚡ {name} — твой помощник")
+        if name == "Соник":
+            self.chat_input.setPlaceholderText("⚡ Спроси у Соника...")
+        else:
+            self.chat_input.setPlaceholderText(f"⚡ Спроси у {name}...")
+
+    def _fit_bubble_height(self) -> None:
+        """Подгоняет высоту облачка под текст внутри фиксированного слота."""
+        inner_w = self.bubble_frame.width() - 42
+        self.speech_label.setFixedWidth(inner_w)
+        self.speech_label.adjustSize()
+        needed_h = self.speech_label.sizeHint().height() + 20
+        target_h = min(self.BUBBLE_SLOT_H - 6, max(44, needed_h))
+        self.bubble_frame.setFixedHeight(target_h)
+        vbar = self.speech_scroll.verticalScrollBar()
+        if vbar is not None:
+            vbar.setValue(0)
 
     def say(
         self,
@@ -378,22 +507,23 @@ class CharacterWidget(QWidget):
         bounce: bool = True,
         force: bool = False,
     ) -> None:
-        """Плавно показывает реплику над персонажем без смещения окна."""
+        """Плавно показывает реплику или ответ ИИ без смещения окна."""
         if (
             not force
             and not self._settings_mgr.settings.jokes_enabled
             and duration_ms > 0
         ):
             return
-        self.set_pose("idle")
-        self._schedule_next_idle_pose()
+        if not self._ai_busy:
+            self.set_pose("idle")
+            self._schedule_next_idle_pose()
         self._bubble_timer.stop()
         if self._fade_anim is not None:
             self._fade_anim.stop()
 
         self.speech_label.setText(text)
-        self.speech_label.adjustSize()
-        self.speech_label.show()
+        self._fit_bubble_height()
+        self.bubble_frame.show()
 
         fade_in = QPropertyAnimation(self._bubble_opacity, b"opacity", self)
         fade_in.setDuration(160)
@@ -410,8 +540,9 @@ class CharacterWidget(QWidget):
 
     def hide_speech(self) -> None:
         """Плавно скрывает речевое облачко без изменения размеров окна."""
-        if not self.speech_label.isVisible():
+        if not self.bubble_frame.isVisible():
             return
+        self._bubble_timer.stop()
         if self._fade_anim is not None:
             self._fade_anim.stop()
 
@@ -420,7 +551,7 @@ class CharacterWidget(QWidget):
         fade_out.setStartValue(self._bubble_opacity.opacity())
         fade_out.setEndValue(0.0)
         fade_out.setEasingCurve(QEasingCurve.Type.InCubic)
-        fade_out.finished.connect(self.speech_label.hide)
+        fade_out.finished.connect(self.bubble_frame.hide)
         self._fade_anim = fade_out
         fade_out.start()
 
@@ -456,7 +587,12 @@ class CharacterWidget(QWidget):
     # ------------------------------------------------------------------
 
     def wheelEvent(self, event: QWheelEvent) -> None:
-        """Плавное изменение размера Соника колёсиком мыши."""
+        """Колесо над Соником меняет размер, над облачком — прокручивает."""
+        if self.bubble_frame.isVisible():
+            b_pos = self.bubble_frame.mapFrom(self, event.position().toPoint())
+            if self.bubble_frame.rect().contains(b_pos):
+                super().wheelEvent(event)
+                return
         delta = event.angleDelta().y()
         if delta == 0:
             return
@@ -466,6 +602,7 @@ class CharacterWidget(QWidget):
 
     def mousePressEvent(self, event: QMouseEvent) -> None:
         if event.button() == Qt.MouseButton.LeftButton:
+            self.activateWindow()
             self._press_global = event.globalPosition().toPoint()
             self._drag_offset = (
                 self._press_global - self.frameGeometry().topLeft()
@@ -552,6 +689,14 @@ class CharacterWidget(QWidget):
         act_jokes_toggle.setChecked(self._settings_mgr.settings.jokes_enabled)
         act_jokes_toggle.triggered.connect(self.toggle_jokes)
         menu.addAction(act_jokes_toggle)
+
+        act_ai_clear = QAction("🧹  Очистить память ИИ-чата", menu)
+        act_ai_clear.triggered.connect(self.ai_clear_requested.emit)
+        menu.addAction(act_ai_clear)
+
+        act_ai_key = QAction("🔑  Настроить API-ключ ИИ", menu)
+        act_ai_key.triggered.connect(self.ai_config_requested.emit)
+        menu.addAction(act_ai_key)
 
         menu.addSeparator()
 

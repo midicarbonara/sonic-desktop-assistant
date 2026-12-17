@@ -1,12 +1,13 @@
-"""Точка входа десктопного помощника Соника (связка паттерна Observer)."""
+"""Точка входа десктопного помощника Соника (связка Observer + ИИ-чат)."""
 
 from pathlib import Path
 import sys
-from typing import List
+from typing import List, Optional
 
-from PyQt6.QtCore import QTimer
-from PyQt6.QtWidgets import QApplication, QMessageBox
+from PyQt6.QtCore import QThread, QTimer, pyqtSignal
+from PyQt6.QtWidgets import QApplication, QInputDialog, QLineEdit, QMessageBox
 
+from core.ai_client import SonicAIClient
 from core.command_types import CommandType
 from core.commands import BaseCommand, ReminderCommand
 from core.phrases import pick_action_phrase, pick_greeting
@@ -16,14 +17,34 @@ from ui.command_dialogs import CreateCommandDialog, RunCommandDialog
 from ui.tray_manager import TrayIconManager
 
 
+class _AIWorker(QThread):
+    """Фоновый поток запроса к ProxyAPI, чтобы интерфейс не зависал."""
+
+    reply_ready = pyqtSignal(str)
+    error_occurred = pyqtSignal(str)
+
+    def __init__(self, client: SonicAIClient, prompt: str) -> None:
+        super().__init__()
+        self._client = client
+        self._prompt = prompt
+
+    def run(self) -> None:
+        try:
+            answer = self._client.ask(self._prompt)
+            self.reply_ready.emit(answer)
+        except Exception as err:
+            self.error_occurred.emit(str(err))
+
+
 class DesktopAssistantApp:
-    """Координатор, связывающий персонажа, окна команд и системный трей."""
+    """Координатор, связывающий персонажа, ИИ-чат, команды и системный трей."""
 
     def __init__(self, qt_app: QApplication, base_dir: Path) -> None:
         self._qt_app = qt_app
         self._base_dir = base_dir
         self._qt_app.setQuitOnLastWindowClosed(False)
         self._active_timers: List[QTimer] = []
+        self._ai_worker: Optional[_AIWorker] = None
 
         data_dir = base_dir / "data"
         assets_dir = base_dir / "assets"
@@ -31,6 +52,13 @@ class DesktopAssistantApp:
         self.settings_manager = SettingsManager(data_dir / "settings.json")
         self.command_manager = CommandManager(data_dir / "commands.json")
         self.command_manager.seed_defaults_if_empty(base_dir)
+
+        cfg = self.settings_manager.settings
+        self.ai_client = SonicAIClient(
+            api_key=cfg.api_key,
+            base_url=cfg.api_base_url,
+            model=cfg.api_model,
+        )
 
         self.character = CharacterWidget(
             settings_manager=self.settings_manager,
@@ -49,6 +77,9 @@ class DesktopAssistantApp:
         self.character.create_requested.connect(self.open_create_dialog)
         self.character.run_requested.connect(self.open_run_dialog)
         self.character.quick_run_requested.connect(self.run_command_by_name)
+        self.character.ai_prompt_submitted.connect(self.ask_sonic_ai)
+        self.character.ai_clear_requested.connect(self.clear_ai_history)
+        self.character.ai_config_requested.connect(self.configure_ai_key)
         self.character.hide_requested.connect(self.hide_character)
         self.character.quit_requested.connect(self.quit_app)
 
@@ -65,6 +96,70 @@ class DesktopAssistantApp:
         self.character.show()
         self.character.say(pick_greeting(), duration_ms=5000, bounce=True)
         return self._qt_app.exec()
+
+    def ask_sonic_ai(self, prompt: str) -> None:
+        """Запускает асинхронный запрос к ИИ от имени Соника."""
+        if self._ai_worker is not None and self._ai_worker.isRunning():
+            return
+        self.character.set_chat_busy(True)
+        self.character.say(
+            "⚡ Думаю на сверхзвуке...",
+            duration_ms=0,
+            bounce=False,
+            force=True,
+        )
+        worker = _AIWorker(self.ai_client, prompt)
+        worker.reply_ready.connect(self._on_ai_reply)
+        worker.error_occurred.connect(self._on_ai_error)
+        self._ai_worker = worker
+        worker.start()
+
+    def _on_ai_reply(self, reply: str) -> None:
+        self.character.set_chat_busy(False)
+        self.character.say(
+            reply, duration_ms=20000, bounce=True, force=True
+        )
+
+    def _on_ai_error(self, err_msg: str) -> None:
+        self.character.set_chat_busy(False)
+        self.character.say(
+            f"Ой, сбой связи: {err_msg}",
+            duration_ms=8000,
+            bounce=False,
+            force=True,
+        )
+
+    def clear_ai_history(self) -> None:
+        """Сбрасывает контекст диалога с ИИ."""
+        self.ai_client.clear_history()
+        self.character.say(
+            "Память чата очищена! О чём поболтаем?",
+            duration_ms=3500,
+            force=True,
+        )
+
+    def configure_ai_key(self) -> None:
+        """Позволяет изменить API-ключ ProxyAPI и сохранить в settings.json."""
+        new_key, ok = QInputDialog.getText(
+            None,
+            "Настройка ProxyAPI",
+            "Введите API-ключ ProxyAPI (sk-...):",
+            echo=QLineEdit.EchoMode.Password,
+            text=self.settings_manager.settings.api_key,
+        )
+        if not ok:
+            return
+        self.settings_manager.settings.api_key = new_key.strip()
+        self.settings_manager.save()
+        cfg = self.settings_manager.settings
+        self.ai_client.update_config(
+            cfg.api_key, cfg.api_base_url, cfg.api_model
+        )
+        self.character.say(
+            "API-ключ обновлён! Спрашивай что угодно!",
+            duration_ms=3500,
+            force=True,
+        )
 
     def show_character(self) -> None:
         """Возвращает персонажа из трея на рабочий стол."""
