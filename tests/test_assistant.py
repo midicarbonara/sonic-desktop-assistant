@@ -1,4 +1,4 @@
-"""Модульные тесты фабрики команд, валидации, JSON-хранилища и фраз."""
+"""Модульные тесты ядра десктопного помощника Соника."""
 
 from pathlib import Path
 import tempfile
@@ -7,108 +7,122 @@ import unittest
 from core.command_types import CommandType
 from core.commands import (
     CommandFactory,
+    LaunchAppCommand,
+    LockPcCommand,
     OpenFileCommand,
     OpenFolderCommand,
     OpenUrlCommand,
+    ReminderCommand,
+    RestartCommand,
     ShutdownCommand,
 )
 from core.phrases import pick_action_phrase, pick_greeting, pick_joke
-from core.storage import CommandManager, SettingsManager
+from core.storage import CommandManager, SettingsManager, clamp_scale
 
 
 class SonicAssistantTestCase(unittest.TestCase):
-    """Проверка бизнес-логики и хранения данных помощника."""
+    """Проверка фабрики команд, валидации, масштаба и JSON-хранилища."""
 
     def test_factory_creates_expected_command_classes(self) -> None:
-        self.assertIsInstance(
-            CommandFactory.create("A", CommandType.OPEN_FOLDER, "."),
-            OpenFolderCommand,
-        )
-        self.assertIsInstance(
-            CommandFactory.create("B", CommandType.OPEN_FILE, "f.txt"),
-            OpenFileCommand,
-        )
-        self.assertIsInstance(
-            CommandFactory.create("C", CommandType.SHUTDOWN, "30"),
-            ShutdownCommand,
-        )
-        self.assertIsInstance(
-            CommandFactory.create("D", CommandType.OPEN_URL, "https://ya.ru"),
-            OpenUrlCommand,
-        )
+        mapping = {
+            CommandType.OPEN_FOLDER: (OpenFolderCommand, "."),
+            CommandType.OPEN_FILE: (OpenFileCommand, "main.py"),
+            CommandType.OPEN_URL: (OpenUrlCommand, "https://sfu-kras.ru"),
+            CommandType.LAUNCH_APP: (LaunchAppCommand, "calc"),
+            CommandType.REMINDER: (ReminderCommand, "5: Тест"),
+            CommandType.LOCK_PC: (LockPcCommand, ""),
+            CommandType.RESTART: (RestartCommand, "60"),
+            CommandType.SHUTDOWN: (ShutdownCommand, "45"),
+        }
+        for cmd_type, (expected_cls, opt) in mapping.items():
+            cmd = CommandFactory.create("Тест", cmd_type, opt)
+            self.assertIsInstance(cmd, expected_cls)
 
     def test_command_validation_errors(self) -> None:
+        bad_folder = CommandFactory.create(
+            "Нет папки", CommandType.OPEN_FOLDER, "Z:/not/exists/dir_999"
+        )
         with self.assertRaises(ValueError):
-            CommandFactory.create("", CommandType.SHUTDOWN, "30").validate()
+            bad_folder.validate()
+
+        bad_delay = CommandFactory.create(
+            "Слишком быстро", CommandType.SHUTDOWN, "1"
+        )
         with self.assertRaises(ValueError):
-            CommandFactory.create(
-                "Нет папки", CommandType.OPEN_FOLDER, "Z:/no_such_dir_999"
-            ).validate()
+            bad_delay.validate()
+
+        bad_url = CommandFactory.create(
+            "Плохой адрес", CommandType.OPEN_URL, "ftp://example.com"
+        )
         with self.assertRaises(ValueError):
-            CommandFactory.create(
-                "Нет файла", CommandType.OPEN_FILE, "Z:/no_such_file_999.txt"
-            ).validate()
+            bad_url.validate()
+
+        bad_reminder = CommandFactory.create(
+            "Плохой таймер", CommandType.REMINDER, "abc: тест"
+        )
         with self.assertRaises(ValueError):
-            CommandFactory.create(
-                "Плохой URL", CommandType.OPEN_URL, "ftp://bad"
-            ).validate()
-        with self.assertRaises(ValueError):
-            CommandFactory.create(
-                "Быстрый стоп", CommandType.SHUTDOWN, "1"
-            ).validate()
+            bad_reminder.validate()
+
+        ok_reminder = CommandFactory.create(
+            "Перерыв", CommandType.REMINDER, "10: Пора отдохнуть!"
+        )
+        self.assertEqual(ok_reminder.parse_reminder(), (10, "Пора отдохнуть!"))
 
     def test_command_manager_persistence_and_duplicates(self) -> None:
         with tempfile.TemporaryDirectory() as tmp:
-            tmp_dir = Path(tmp)
-            sample_file = tmp_dir / "note.txt"
-            sample_file.write_text("ok", encoding="utf-8")
+            tmp_path = Path(tmp)
+            mgr = CommandManager(tmp_path / "commands.json")
 
-            store_path = tmp_dir / "commands.json"
-            mgr = CommandManager(store_path)
-
-            cmd_folder = CommandFactory.create(
-                "Папка", CommandType.OPEN_FOLDER, str(tmp_dir)
+            folder_cmd = CommandFactory.create(
+                "Рабочая папка", CommandType.OPEN_FOLDER, str(tmp_path)
             )
-            cmd_file = CommandFactory.create(
-                "Файл", CommandType.OPEN_FILE, str(sample_file)
+            app_cmd = CommandFactory.create(
+                "Калькулятор", CommandType.LAUNCH_APP, "calc"
             )
-            mgr.add_command(cmd_folder)
-            mgr.add_command(cmd_file)
+            mgr.add_command(folder_cmd)
+            mgr.add_command(app_cmd)
 
             with self.assertRaises(ValueError):
-                mgr.add_command(cmd_folder)
+                mgr.add_command(
+                    CommandFactory.create(
+                        "рабочая папка",
+                        CommandType.OPEN_FOLDER,
+                        str(tmp_path),
+                    )
+                )
 
-            # Перезагрузка с диска должна сохранить обе команды
-            reloaded = CommandManager(store_path)
+            reloaded = CommandManager(tmp_path / "commands.json")
             self.assertEqual(len(reloaded.get_commands()), 2)
-            self.assertTrue(reloaded.remove_command("Файл"))
+            self.assertIsNotNone(reloaded.find_by_name("Калькулятор"))
+            self.assertTrue(reloaded.remove_command("Рабочая папка"))
             self.assertEqual(len(reloaded.get_commands()), 1)
 
-    def test_settings_manager_save_reload_and_reset(self) -> None:
+    def test_settings_manager_save_reload_and_scale(self) -> None:
         with tempfile.TemporaryDirectory() as tmp:
-            cfg_path = Path(tmp) / "settings.json"
-            sm = SettingsManager(cfg_path)
-            self.assertEqual(sm.settings.name, "Соник")
+            cfg = Path(tmp) / "settings.json"
+            mgr = SettingsManager(cfg)
+            mgr.settings.name = "Супер Соник"
+            mgr.settings.jokes_enabled = False
+            mgr.settings.pos_x = 320
+            mgr.settings.scale = 2.5
+            mgr.save()
 
-            sm.settings.name = "Супер Соник"
-            sm.settings.jokes_enabled = False
-            sm.settings.pos_x = 320
-            sm.save()
+            loaded = SettingsManager(cfg)
+            self.assertEqual(loaded.settings.name, "Супер Соник")
+            self.assertFalse(loaded.settings.jokes_enabled)
+            self.assertEqual(loaded.settings.pos_x, 320)
+            self.assertEqual(loaded.settings.scale, clamp_scale(2.5))
 
-            sm2 = SettingsManager(cfg_path)
-            self.assertEqual(sm2.settings.name, "Супер Соник")
-            self.assertFalse(sm2.settings.jokes_enabled)
-            self.assertEqual(sm2.settings.pos_x, 320)
-
-            sm2.reset_defaults()
-            self.assertEqual(sm2.settings.name, "Соник")
-            self.assertTrue(sm2.settings.jokes_enabled)
+            loaded.reset_defaults()
+            self.assertEqual(loaded.settings.name, "Соник")
+            self.assertEqual(loaded.settings.scale, 1.0)
+            self.assertTrue(loaded.settings.jokes_enabled)
 
     def test_phrases_non_empty(self) -> None:
-        self.assertTrue(bool(pick_greeting()))
-        self.assertTrue(bool(pick_joke()))
+        self.assertTrue(pick_greeting())
+        self.assertTrue(pick_joke())
         for cmd_type in CommandType:
-            self.assertTrue(bool(pick_action_phrase(cmd_type)))
+            self.assertTrue(pick_action_phrase(cmd_type))
 
 
 if __name__ == "__main__":

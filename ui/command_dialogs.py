@@ -145,6 +145,10 @@ BADGE_STYLES = {
     CommandType.OPEN_FOLDER: ("ПАПКА", "#1E3A8A", "#93C5FD", "#2563EB"),
     CommandType.OPEN_FILE: ("ФАЙЛ", "#064E3B", "#6EE7B7", "#059669"),
     CommandType.OPEN_URL: ("САЙТ", "#4C1D95", "#C4B5FD", "#7C3AED"),
+    CommandType.LAUNCH_APP: ("ПРОГРАММА", "#155E75", "#67E8F9", "#0891B2"),
+    CommandType.REMINDER: ("ТАЙМЕР", "#78350F", "#FDE68A", "#D97706"),
+    CommandType.LOCK_PC: ("ЭКРАН", "#334155", "#E2E8F0", "#64748B"),
+    CommandType.RESTART: ("РЕСТАРТ", "#7C2D12", "#FDBA74", "#EA580C"),
     CommandType.SHUTDOWN: ("ПИТАНИЕ", "#7F1D1D", "#FCA5A5", "#DC2626"),
 }
 
@@ -206,6 +210,22 @@ def _build_header(
     return box
 
 
+def _format_card_detail(cmd: BaseCommand) -> str:
+    """Форматирует подпись параметра для карточки команды."""
+    if cmd.command_type == CommandType.SHUTDOWN:
+        return f"Таймер выключения: {cmd.option or '30'} сек."
+    if cmd.command_type == CommandType.RESTART:
+        return f"Таймер перезагрузки: {cmd.option or '30'} сек."
+    if cmd.command_type == CommandType.LOCK_PC:
+        return "Мгновенная блокировка экрана Windows"
+    if cmd.command_type == CommandType.REMINDER:
+        return f"Напоминание: {cmd.option}"
+    detail = cmd.option
+    if len(detail) > 58:
+        detail = "..." + detail[-55:]
+    return detail
+
+
 def _make_command_card(cmd: BaseCommand) -> QWidget:
     """Создаёт карточку команды с цветным бейджем типа и описанием."""
     card = QWidget()
@@ -216,7 +236,7 @@ def _make_command_card(cmd: BaseCommand) -> QWidget:
 
     tag, bg_col, fg_col, brd_col = BADGE_STYLES[cmd.command_type]
     pill = QLabel(tag)
-    pill.setFixedSize(76, 26)
+    pill.setFixedSize(88, 26)
     pill.setAlignment(Qt.AlignmentFlag.AlignCenter)
     pill.setStyleSheet(
         f"background-color: {bg_col};"
@@ -234,13 +254,7 @@ def _make_command_card(cmd: BaseCommand) -> QWidget:
     title.setStyleSheet(
         "color: #F8FAFC; font-size: 10pt; font-weight: 700;"
     )
-    if cmd.command_type == CommandType.SHUTDOWN:
-        detail_text = f"Таймер выключения: {cmd.option} сек."
-    else:
-        detail_text = cmd.option
-    if len(detail_text) > 58:
-        detail_text = "..." + detail_text[-55:]
-    sub = QLabel(detail_text)
+    sub = QLabel(_format_card_detail(cmd))
     sub.setStyleSheet("color: #94A3B8; font-size: 8.5pt;")
     info.addWidget(title)
     info.addWidget(sub)
@@ -263,7 +277,7 @@ class CreateCommandDialog(QDialog):
         self.setWindowTitle("Новая команда — Соник")
         if icon_path is not None and icon_path.is_file():
             self.setWindowIcon(QIcon(str(icon_path)))
-        self.setMinimumWidth(520)
+        self.setMinimumWidth(530)
         self.setStyleSheet(DIALOG_QSS)
         self._build_ui()
         self._on_type_changed()
@@ -277,7 +291,7 @@ class CreateCommandDialog(QDialog):
         root.addWidget(
             _build_header(
                 "Создание новой команды",
-                "Задай название, выбери тип действия и укажи параметр",
+                "Доступно 8 типов действий: файлы, сайты, программы и питание",
                 self._icon_path,
             )
         )
@@ -343,6 +357,8 @@ class CreateCommandDialog(QDialog):
 
     def _on_type_changed(self) -> None:
         cmd_type = self._selected_type()
+        self.option_label.show()
+        self.option_edit.show()
         if cmd_type == CommandType.OPEN_FOLDER:
             self.option_label.setText("Путь к папке")
             self.option_edit.setPlaceholderText("Выберите каталог на диске")
@@ -353,22 +369,13 @@ class CreateCommandDialog(QDialog):
             )
         elif cmd_type == CommandType.OPEN_FILE:
             self.option_label.setText("Путь к файлу")
-            self.option_edit.setPlaceholderText("Выберите документ или exe")
+            self.option_edit.setPlaceholderText("Выберите документ или файл")
             self.option_edit.setText("")
             self.browse_btn.show()
             self.hint_label.setText(
                 "Откроет файл в программе по умолчанию (Word, PDF, код и др.)."
             )
-        elif cmd_type == CommandType.SHUTDOWN:
-            self.option_label.setText("Задержка выключения (секунд)")
-            self.option_edit.setPlaceholderText("От 0 до 86400 секунд")
-            self.option_edit.setText("30")
-            self.browse_btn.hide()
-            self.hint_label.setText(
-                "Запланирует безопасное выключение ПК после подтверждения. "
-                "Таймер всегда можно отменить."
-            )
-        else:
+        elif cmd_type == CommandType.OPEN_URL:
             self.option_label.setText("Адрес сайта (URL)")
             self.option_edit.setPlaceholderText("https://e.sfu-kras.ru/")
             self.option_edit.setText("")
@@ -376,11 +383,60 @@ class CreateCommandDialog(QDialog):
             self.hint_label.setText(
                 "Откроет указанную страницу в основном браузере."
             )
+        elif cmd_type == CommandType.LAUNCH_APP:
+            self.option_label.setText("Программа или путь к .exe")
+            self.option_edit.setPlaceholderText(
+                "Например: calc, notepad, mspaint или путь к .exe"
+            )
+            self.option_edit.setText("")
+            self.browse_btn.show()
+            self.hint_label.setText(
+                "Запустит системную утилиту (calc, notepad) или любой .exe."
+            )
+        elif cmd_type == CommandType.REMINDER:
+            self.option_label.setText("Время и текст (сек: сообщение)")
+            self.option_edit.setPlaceholderText("10: Пора сделать перерыв!")
+            self.option_edit.setText("5: Пора на защиту!")
+            self.browse_btn.hide()
+            self.hint_label.setText(
+                "Через заданное число секунд Соник подпрыгнет и выведет "
+                "твоё напоминание прямо поверх всех окон."
+            )
+        elif cmd_type == CommandType.LOCK_PC:
+            self.option_label.hide()
+            self.option_edit.setText("")
+            self.option_edit.hide()
+            self.browse_btn.hide()
+            self.hint_label.setText(
+                "Мгновенно заблокирует экран Windows (аналог Win+L)."
+            )
+        elif cmd_type == CommandType.RESTART:
+            self.option_label.setText("Задержка перезагрузки (секунд)")
+            self.option_edit.setPlaceholderText("От 5 до 3600 секунд")
+            self.option_edit.setText("30")
+            self.browse_btn.hide()
+            self.hint_label.setText(
+                "Запланирует перезагрузку ПК после подтверждения. "
+                "Таймер всегда можно отменить."
+            )
+        else:
+            self.option_label.setText("Задержка выключения (секунд)")
+            self.option_edit.setPlaceholderText("От 5 до 3600 секунд")
+            self.option_edit.setText("30")
+            self.browse_btn.hide()
+            self.hint_label.setText(
+                "Запланирует безопасное выключение ПК после подтверждения. "
+                "Таймер всегда можно отменить."
+            )
 
     def _on_browse(self) -> None:
         cmd_type = self._selected_type()
         if cmd_type == CommandType.OPEN_FOLDER:
             path = QFileDialog.getExistingDirectory(self, "Выберите папку")
+        elif cmd_type == CommandType.LAUNCH_APP:
+            path, _ = QFileDialog.getOpenFileName(
+                self, "Выберите программу", "", "Программы (*.exe);;Все (*.*)"
+            )
         else:
             path, _ = QFileDialog.getOpenFileName(self, "Выберите файл")
         if path:
@@ -417,7 +473,7 @@ class RunCommandDialog(QDialog):
         self.setWindowTitle("Команды помощника — Соник")
         if icon_path is not None and icon_path.is_file():
             self.setWindowIcon(QIcon(str(icon_path)))
-        self.setMinimumSize(580, 440)
+        self.setMinimumSize(600, 460)
         self.setStyleSheet(DIALOG_QSS)
         self._build_ui()
         self.reload_list()
@@ -438,7 +494,7 @@ class RunCommandDialog(QDialog):
 
         self.search_edit = QLineEdit()
         self.search_edit.setPlaceholderText(
-            "Поиск команды по названию или пути..."
+            "Поиск команды по названию, типу или пути..."
         )
         self.search_edit.textChanged.connect(self.reload_list)
         root.addWidget(self.search_edit)
@@ -509,10 +565,10 @@ class RunCommandDialog(QDialog):
         cmd = self._manager.find_by_name(name)
         if cmd is None:
             return
-        if cmd.command_type == CommandType.SHUTDOWN:
+        if cmd.command_type in (CommandType.SHUTDOWN, CommandType.RESTART):
             reply = QMessageBox.question(
                 self,
-                "Подтверждение выключения",
+                "Подтверждение питания",
                 f"Вы действительно хотите выполнить «{cmd.name}»?",
                 QMessageBox.StandardButton.Yes | QMessageBox.StandardButton.No,
             )
@@ -523,8 +579,8 @@ class RunCommandDialog(QDialog):
         except (ValueError, KeyError, OSError) as err:
             QMessageBox.warning(self, "Ошибка выполнения", str(err))
             return
-        self.command_executed.emit(cmd.command_type)
-        if cmd.command_type == CommandType.SHUTDOWN:
+        self.command_executed.emit(cmd)
+        if cmd.command_type in (CommandType.SHUTDOWN, CommandType.RESTART):
             QMessageBox.information(self, "Таймер запущен", message)
         else:
             self.accept()

@@ -1,7 +1,7 @@
-"""Виджет персонажа Соника на рабочем столе (фиксированный холст, анимация)."""
+"""Виджет персонажа Соника: фиксированный холст, масштаб и анимация."""
 
 from pathlib import Path
-from typing import Optional
+from typing import Callable, List, Optional
 
 from PyQt6.QtCore import (
     QEasingCurve,
@@ -12,7 +12,7 @@ from PyQt6.QtCore import (
     Qt,
     pyqtSignal,
 )
-from PyQt6.QtGui import QAction, QColor, QMouseEvent, QPixmap
+from PyQt6.QtGui import QAction, QColor, QMouseEvent, QPixmap, QWheelEvent
 from PyQt6.QtWidgets import (
     QApplication,
     QFileDialog,
@@ -25,8 +25,9 @@ from PyQt6.QtWidgets import (
     QWidget,
 )
 
+from core.commands import BaseCommand
 from core.phrases import pick_joke
-from core.storage import SettingsManager
+from core.storage import SettingsManager, clamp_scale
 
 MENU_QSS = (
     "QMenu {"
@@ -60,34 +61,34 @@ class CharacterWidget(QWidget):
 
     run_requested = pyqtSignal()
     create_requested = pyqtSignal()
+    quick_run_requested = pyqtSignal(str)
     hide_requested = pyqtSignal()
     quit_requested = pyqtSignal()
 
-    CANVAS_W = 296
-    CANVAS_H = 356
-    SPRITE_STAGE_W = 240
-    SPRITE_STAGE_H = 216
-    SPRITE_W = 196
-    SPRITE_H = 188
-    SPRITE_BASE_X = (SPRITE_STAGE_W - SPRITE_W) // 2
-    SPRITE_BASE_Y = 24
+    BASE_SPRITE_W = 196
+    BASE_SPRITE_H = 188
+    BUBBLE_SLOT_H = 92
+    JUMP_HEADROOM = 24
+    NAME_BADGE_H = 30
 
     def __init__(
         self,
         settings_manager: SettingsManager,
         default_image: Path,
+        commands_provider: Optional[Callable[[], List[BaseCommand]]] = None,
     ) -> None:
         super().__init__()
         self._settings_mgr = settings_manager
         self._default_image = default_image
+        self._commands_provider = commands_provider
         self._drag_offset: Optional[QPoint] = None
         self._press_global: Optional[QPoint] = None
         self._dragging = False
         self._jump_group: Optional[QSequentialAnimationGroup] = None
         self._fade_anim: Optional[QPropertyAnimation] = None
-        self._sprite_base_pos = QPoint(
-            self.SPRITE_BASE_X, self.SPRITE_BASE_Y
-        )
+        self._sprite_w = self.BASE_SPRITE_W
+        self._sprite_h = self.BASE_SPRITE_H
+        self._sprite_base_pos = QPoint(22, self.JUMP_HEADROOM)
 
         self.setWindowFlags(
             Qt.WindowType.FramelessWindowHint
@@ -95,7 +96,6 @@ class CharacterWidget(QWidget):
             | Qt.WindowType.Tool
         )
         self.setAttribute(Qt.WidgetAttribute.WA_TranslucentBackground, True)
-        self.setFixedSize(self.CANVAS_W, self.CANVAS_H)
 
         self._build_ui()
 
@@ -103,6 +103,9 @@ class CharacterWidget(QWidget):
         self._bubble_timer.setSingleShot(True)
         self._bubble_timer.timeout.connect(self.hide_speech)
 
+        self._apply_scale_geometry(
+            self._settings_mgr.settings.scale, keep_anchor=False
+        )
         self.apply_settings()
         self._restore_position()
 
@@ -114,7 +117,7 @@ class CharacterWidget(QWidget):
 
         # 1. Фиксированный верхний слот для облачка (окно никогда не дёргается)
         self.bubble_slot = QWidget(self)
-        self.bubble_slot.setFixedSize(280, 92)
+        self.bubble_slot.setFixedSize(280, self.BUBBLE_SLOT_H)
         bubble_layout = QVBoxLayout(self.bubble_slot)
         bubble_layout.setContentsMargins(4, 2, 4, 2)
         bubble_layout.setAlignment(
@@ -153,16 +156,11 @@ class CharacterWidget(QWidget):
 
         # 2. Фиксированная сцена спрайта: прыгает только спрайт, не окно
         self.sprite_stage = QWidget(self)
-        self.sprite_stage.setFixedSize(
-            self.SPRITE_STAGE_W, self.SPRITE_STAGE_H
-        )
         self.image_label = QLabel(self.sprite_stage)
-        self.image_label.setFixedSize(self.SPRITE_W, self.SPRITE_H)
-        self.image_label.move(self._sprite_base_pos)
         self.image_label.setAlignment(Qt.AlignmentFlag.AlignCenter)
         self.image_label.setCursor(Qt.CursorShape.OpenHandCursor)
         self.image_label.setToolTip(
-            "ЛКМ — перетащить | 2×ЛКМ — прикол | ПКМ — меню"
+            "ЛКМ — перетащить | 2×ЛКМ — прикол | Колесо — размер | ПКМ — меню"
         )
         sprite_shadow = QGraphicsDropShadowEffect(self.image_label)
         sprite_shadow.setBlurRadius(20)
@@ -175,7 +173,7 @@ class CharacterWidget(QWidget):
 
         # 3. Нижний бейдж имени персонажа
         self.name_label = QLabel(self)
-        self.name_label.setFixedHeight(30)
+        self.name_label.setFixedHeight(self.NAME_BADGE_H)
         self.name_label.setAlignment(Qt.AlignmentFlag.AlignCenter)
         self.name_label.setStyleSheet(
             "QLabel {"
@@ -198,10 +196,40 @@ class CharacterWidget(QWidget):
             self.name_label, alignment=Qt.AlignmentFlag.AlignHCenter
         )
 
-    def _restore_position(self) -> None:
-        """Восстанавливает позицию персонажа в пределах видимого экрана."""
-        pos_x = self._settings_mgr.settings.pos_x
-        pos_y = self._settings_mgr.settings.pos_y
+    def _apply_scale_geometry(
+        self, scale: float, keep_anchor: bool = True
+    ) -> None:
+        """Пересчитывает холст под масштаб, удерживая ноги Соника на месте."""
+        if self._jump_group is not None:
+            self._jump_group.stop()
+
+        anchor_cx = self.x() + self.width() // 2
+        anchor_bottom = self.y() + self.height()
+
+        clamped = clamp_scale(scale)
+        self._sprite_w = int(round(self.BASE_SPRITE_W * clamped))
+        self._sprite_h = int(round(self.BASE_SPRITE_H * clamped))
+        stage_w = max(220, self._sprite_w + 44)
+        stage_h = self._sprite_h + self.JUMP_HEADROOM + 4
+
+        self.sprite_stage.setFixedSize(stage_w, stage_h)
+        self.image_label.setFixedSize(self._sprite_w, self._sprite_h)
+        self._sprite_base_pos = QPoint(
+            (stage_w - self._sprite_w) // 2, self.JUMP_HEADROOM
+        )
+        self.image_label.move(self._sprite_base_pos)
+
+        canvas_w = max(296, stage_w + 16)
+        canvas_h = self.BUBBLE_SLOT_H + stage_h + self.NAME_BADGE_H + 22
+        self.setFixedSize(canvas_w, canvas_h)
+
+        if keep_anchor:
+            new_x = anchor_cx - canvas_w // 2
+            new_y = anchor_bottom - canvas_h
+            self._move_clamped(new_x, new_y)
+
+    def _move_clamped(self, pos_x: int, pos_y: int) -> None:
+        """Перемещает окно в пределах доступной области экрана."""
         screen = QApplication.primaryScreen()
         if screen is not None:
             area = screen.availableGeometry()
@@ -210,6 +238,28 @@ class CharacterWidget(QWidget):
             pos_x = min(max(pos_x, area.left()), max_x)
             pos_y = min(max(pos_y, area.top()), max_y)
         self.move(pos_x, pos_y)
+
+    def _restore_position(self) -> None:
+        """Восстанавливает позицию персонажа в пределах видимого экрана."""
+        self._move_clamped(
+            self._settings_mgr.settings.pos_x,
+            self._settings_mgr.settings.pos_y,
+        )
+
+    def set_scale(self, new_scale: float, announce: bool = False) -> None:
+        """Изменяет размер персонажа с сохранением в JSON."""
+        clamped = clamp_scale(new_scale)
+        if abs(clamped - self._settings_mgr.settings.scale) < 0.001:
+            return
+        self._settings_mgr.settings.scale = clamped
+        self._apply_scale_geometry(clamped, keep_anchor=True)
+        self._settings_mgr.settings.pos_x = self.x()
+        self._settings_mgr.settings.pos_y = self.y()
+        self._settings_mgr.save()
+        self.apply_settings()
+        if announce:
+            pct = int(round(clamped * 100))
+            self.say(f"Размер обновлён: {pct}%!", duration_ms=2200)
 
     def apply_settings(self) -> None:
         """Обновляет изображение и подпись персонажа согласно настройкам."""
@@ -221,8 +271,8 @@ class CharacterWidget(QWidget):
         pixmap = QPixmap(str(img_path))
         if not pixmap.isNull():
             scaled = pixmap.scaled(
-                self.SPRITE_W,
-                self.SPRITE_H,
+                self._sprite_w,
+                self._sprite_h,
                 Qt.AspectRatioMode.KeepAspectRatio,
                 Qt.TransformationMode.SmoothTransformation,
             )
@@ -235,9 +285,14 @@ class CharacterWidget(QWidget):
         text: str,
         duration_ms: int = 4500,
         bounce: bool = True,
+        force: bool = False,
     ) -> None:
         """Плавно показывает реплику над персонажем без смещения окна."""
-        if not self._settings_mgr.settings.jokes_enabled and duration_ms > 0:
+        if (
+            not force
+            and not self._settings_mgr.settings.jokes_enabled
+            and duration_ms > 0
+        ):
             return
         self._bubble_timer.stop()
         if self._fade_anim is not None:
@@ -304,8 +359,17 @@ class CharacterWidget(QWidget):
         group.start()
 
     # ------------------------------------------------------------------
-    # Обработка событий мыши и контекстного меню
+    # Обработка событий мыши, колеса и контекстного меню
     # ------------------------------------------------------------------
+
+    def wheelEvent(self, event: QWheelEvent) -> None:
+        """Плавное изменение размера Соника колёсиком мыши."""
+        delta = event.angleDelta().y()
+        if delta == 0:
+            return
+        step = 0.1 if delta > 0 else -0.1
+        self.set_scale(self._settings_mgr.settings.scale + step)
+        event.accept()
 
     def mousePressEvent(self, event: QMouseEvent) -> None:
         if event.button() == Qt.MouseButton.LeftButton:
@@ -366,9 +430,24 @@ class CharacterWidget(QWidget):
         act_create.triggered.connect(self.create_requested.emit)
         menu.addAction(act_create)
 
+        # Подменю быстрого запуска сохранённых команд в 1 клик
+        if self._commands_provider is not None:
+            commands = self._commands_provider()
+            if commands:
+                quick_menu = menu.addMenu("⚡  Быстрый запуск")
+                quick_menu.setStyleSheet(MENU_QSS)
+                for cmd in commands[:10]:
+                    q_act = QAction(cmd.name, quick_menu)
+                    q_act.triggered.connect(
+                        lambda _chk=False, n=cmd.name: (
+                            self.quick_run_requested.emit(n)
+                        )
+                    )
+                    quick_menu.addAction(q_act)
+
         menu.addSeparator()
 
-        act_joke = QAction("⚡  Кинуть прикол (фраза)", menu)
+        act_joke = QAction("🎲  Кинуть прикол (фраза)", menu)
         act_joke.triggered.connect(
             lambda: self.say(pick_joke(), duration_ms=4500, bounce=True)
         )
@@ -381,6 +460,40 @@ class CharacterWidget(QWidget):
         menu.addAction(act_jokes_toggle)
 
         menu.addSeparator()
+
+        # Подменю изменения размера персонажа
+        cur_scale = self._settings_mgr.settings.scale
+        cur_pct = int(round(cur_scale * 100))
+        size_menu = menu.addMenu(f"📐  Размер ({cur_pct}%)")
+        size_menu.setStyleSheet(MENU_QSS)
+
+        act_bigger = QAction("＋  Увеличить (+15%)", size_menu)
+        act_bigger.triggered.connect(
+            lambda: self.set_scale(cur_scale + 0.15, announce=True)
+        )
+        size_menu.addAction(act_bigger)
+
+        act_smaller = QAction("－  Уменьшить (-15%)", size_menu)
+        act_smaller.triggered.connect(
+            lambda: self.set_scale(cur_scale - 0.15, announce=True)
+        )
+        size_menu.addAction(act_smaller)
+        size_menu.addSeparator()
+
+        presets = [
+            ("Маленький (70%)", 0.7),
+            ("Обычный (100%)", 1.0),
+            ("Большой (130%)", 1.3),
+            ("Гигантский (160%)", 1.6),
+        ]
+        for label, val in presets:
+            p_act = QAction(label, size_menu)
+            p_act.setCheckable(True)
+            p_act.setChecked(abs(cur_scale - val) < 0.05)
+            p_act.triggered.connect(
+                lambda _chk=False, s=val: self.set_scale(s, announce=True)
+            )
+            size_menu.addAction(p_act)
 
         act_img = QAction("🖼  Сменить картинку", menu)
         act_img.triggered.connect(self.change_image)
@@ -445,9 +558,13 @@ class CharacterWidget(QWidget):
             self.say(f"Теперь зови меня {new_name.strip()}!", duration_ms=3500)
 
     def reset_character(self) -> None:
-        """Возвращает стандартного Соника и его имя."""
+        """Возвращает стандартного Соника, имя и размер 100%."""
         self._settings_mgr.settings.name = "Соник"
         self._settings_mgr.settings.image_path = ""
+        self._settings_mgr.settings.scale = 1.0
+        self._apply_scale_geometry(1.0, keep_anchor=True)
+        self._settings_mgr.settings.pos_x = self.x()
+        self._settings_mgr.settings.pos_y = self.y()
         self._settings_mgr.save()
         self.apply_settings()
-        self.say("Соник снова в строю!", duration_ms=3500)
+        self.say("Соник снова в строю (100%)!", duration_ms=3500)

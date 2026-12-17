@@ -8,8 +8,12 @@ class CommandType(Enum):
 
     OPEN_FOLDER = "open_folder"
     OPEN_FILE = "open_file"
-    SHUTDOWN = "shutdown"
     OPEN_URL = "open_url"
+    LAUNCH_APP = "launch_app"
+    REMINDER = "reminder"
+    LOCK_PC = "lock_pc"
+    RESTART = "restart"
+    SHUTDOWN = "shutdown"
 
     @property
     def label(self) -> str:
@@ -17,8 +21,12 @@ class CommandType(Enum):
         labels = {
             CommandType.OPEN_FOLDER: "Открыть папку",
             CommandType.OPEN_FILE: "Открыть файл",
-            CommandType.SHUTDOWN: "Выключить компьютер",
             CommandType.OPEN_URL: "Открыть сайт (URL)",
+            CommandType.LAUNCH_APP: "Запустить программу",
+            CommandType.REMINDER: "Таймер-напоминание",
+            CommandType.LOCK_PC: "Заблокировать экран",
+            CommandType.RESTART: "Перезагрузить компьютер",
+            CommandType.SHUTDOWN: "Выключить компьютер",
         }
         return labels[self]
 

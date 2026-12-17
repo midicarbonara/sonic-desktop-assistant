@@ -8,16 +8,25 @@ from typing import List, Optional
 from core.command_types import CommandType
 from core.commands import BaseCommand, CommandFactory
 
+MIN_SCALE = 0.6
+MAX_SCALE = 1.6
+
+
+def clamp_scale(value: float) -> float:
+    """Ограничивает масштаб персонажа допустимым диапазоном."""
+    return round(min(MAX_SCALE, max(MIN_SCALE, float(value))), 2)
+
 
 @dataclass
 class AssistantSettings:
-    """Настройки внешнего вида и поведения персонажа."""
+    """Настройки внешнего вида, размера и поведения персонажа."""
 
     name: str = "Соник"
     image_path: str = ""
     jokes_enabled: bool = True
     pos_x: int = 1100
     pos_y: int = 460
+    scale: float = 1.0
 
 
 class SettingsManager:
@@ -40,12 +49,14 @@ class SettingsManager:
                 jokes_enabled=bool(raw.get("jokes_enabled", True)),
                 pos_x=int(raw.get("pos_x", 1100)),
                 pos_y=int(raw.get("pos_y", 460)),
+                scale=clamp_scale(raw.get("scale", 1.0)),
             )
         except (OSError, ValueError, TypeError):
             return AssistantSettings()
 
     def save(self) -> None:
         """Записывает текущие настройки на диск."""
+        self.settings.scale = clamp_scale(self.settings.scale)
         self._path.parent.mkdir(parents=True, exist_ok=True)
         self._path.write_text(
             json.dumps(asdict(self.settings), ensure_ascii=False, indent=2),
@@ -120,6 +131,21 @@ class CommandManager:
                 "Открыть ЭИОС СФУ",
                 CommandType.OPEN_URL,
                 "https://e.sfu-kras.ru/",
+            ),
+            CommandFactory.create(
+                "Калькулятор Windows",
+                CommandType.LAUNCH_APP,
+                "calc",
+            ),
+            CommandFactory.create(
+                "Напоминание (5 сек)",
+                CommandType.REMINDER,
+                "5: Время блеснуть на защите курсового!",
+            ),
+            CommandFactory.create(
+                "Заблокировать экран",
+                CommandType.LOCK_PC,
+                "",
             ),
             CommandFactory.create(
                 "Спать (выключить ПК)",

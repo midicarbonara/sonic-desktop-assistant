@@ -2,10 +2,13 @@
 
 from pathlib import Path
 import sys
+from typing import List
 
-from PyQt6.QtWidgets import QApplication
+from PyQt6.QtCore import QTimer
+from PyQt6.QtWidgets import QApplication, QMessageBox
 
 from core.command_types import CommandType
+from core.commands import BaseCommand, ReminderCommand
 from core.phrases import pick_action_phrase, pick_greeting
 from core.storage import CommandManager, SettingsManager
 from ui.character_widget import CharacterWidget
@@ -20,6 +23,7 @@ class DesktopAssistantApp:
         self._qt_app = qt_app
         self._base_dir = base_dir
         self._qt_app.setQuitOnLastWindowClosed(False)
+        self._active_timers: List[QTimer] = []
 
         data_dir = base_dir / "data"
         assets_dir = base_dir / "assets"
@@ -31,6 +35,7 @@ class DesktopAssistantApp:
         self.character = CharacterWidget(
             settings_manager=self.settings_manager,
             default_image=assets_dir / "sonic.png",
+            commands_provider=self.command_manager.get_commands,
         )
         self.tray = TrayIconManager(
             icon_path=assets_dir / "sonic_icon.png",
@@ -43,6 +48,7 @@ class DesktopAssistantApp:
         """Подписывает обработчики на сигналы персонажа и трея (Observer)."""
         self.character.create_requested.connect(self.open_create_dialog)
         self.character.run_requested.connect(self.open_run_dialog)
+        self.character.quick_run_requested.connect(self.run_command_by_name)
         self.character.hide_requested.connect(self.hide_character)
         self.character.quit_requested.connect(self.quit_app)
 
@@ -103,10 +109,58 @@ class DesktopAssistantApp:
         dlg.command_executed.connect(self._on_command_executed)
         dlg.exec()
 
-    def _on_command_executed(self, cmd_type: CommandType) -> None:
+    def run_command_by_name(self, name: str) -> None:
+        """Быстрый запуск команды по имени прямо из контекстного меню."""
+        cmd = self.command_manager.find_by_name(name)
+        if cmd is None:
+            return
+        if cmd.command_type in (CommandType.SHUTDOWN, CommandType.RESTART):
+            reply = QMessageBox.question(
+                None,
+                "Подтверждение питания",
+                f"Вы действительно хотите выполнить «{cmd.name}»?",
+                QMessageBox.StandardButton.Yes | QMessageBox.StandardButton.No,
+            )
+            if reply != QMessageBox.StandardButton.Yes:
+                return
+        try:
+            message = self.command_manager.run_command(name)
+        except (ValueError, KeyError, OSError) as err:
+            QMessageBox.warning(None, "Ошибка выполнения", str(err))
+            return
+        self._on_command_executed(cmd)
+        if cmd.command_type in (CommandType.SHUTDOWN, CommandType.RESTART):
+            QMessageBox.information(None, "Таймер запущен", message)
+
+    def _schedule_reminder(self, cmd: ReminderCommand) -> None:
+        """Запускает Qt-таймер для срабатывания напоминания Соника."""
+        seconds, message = cmd.parse_reminder()
+        timer = QTimer(self._qt_app)
+        timer.setSingleShot(True)
+
+        def on_fire() -> None:
+            if not self.character.isVisible():
+                self.character.show()
+            self.character.raise_()
+            self.character.say(
+                f"⏰ Напоминание: {message}",
+                duration_ms=7000,
+                bounce=True,
+                force=True,
+            )
+            if timer in self._active_timers:
+                self._active_timers.remove(timer)
+
+        timer.timeout.connect(on_fire)
+        self._active_timers.append(timer)
+        timer.start(seconds * 1000)
+
+    def _on_command_executed(self, cmd: BaseCommand) -> None:
         """Реакция Соника на успешное выполнение пользовательской команды."""
+        if isinstance(cmd, ReminderCommand):
+            self._schedule_reminder(cmd)
         self.character.say(
-            pick_action_phrase(cmd_type),
+            pick_action_phrase(cmd.command_type),
             duration_ms=4000,
             bounce=True,
         )
