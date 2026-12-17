@@ -23,7 +23,7 @@ def clamp_scale(value: float) -> float:
 class AssistantSettings:
     """Настройки внешнего вида, размера, поведения и ИИ-чата персонажа."""
 
-    name: str = "Соник"
+    name: str = "Шэдоу"
     image_path: str = ""
     jokes_enabled: bool = True
     pos_x: int = 1100
@@ -50,7 +50,7 @@ class SettingsManager:
         try:
             raw = json.loads(self._path.read_text(encoding="utf-8"))
             return AssistantSettings(
-                name=str(raw.get("name", "Соник")),
+                name=str(raw.get("name", "Шэдоу")),
                 image_path=str(raw.get("image_path", "")),
                 jokes_enabled=bool(raw.get("jokes_enabled", True)),
                 pos_x=int(raw.get("pos_x", 1100)),

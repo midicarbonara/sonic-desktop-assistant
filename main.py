@@ -62,11 +62,11 @@ class DesktopAssistantApp:
 
         self.character = CharacterWidget(
             settings_manager=self.settings_manager,
-            default_image=assets_dir / "sonic.png",
+            default_image=assets_dir / "shadow.png",
             commands_provider=self.command_manager.get_commands,
         )
         self.tray = TrayIconManager(
-            icon_path=assets_dir / "sonic_icon.png",
+            icon_path=assets_dir / "shadow_icon.png",
             parent=self._qt_app,
         )
 
@@ -103,7 +103,7 @@ class DesktopAssistantApp:
             return
         self.character.set_chat_busy(True)
         self.character.say(
-            "⚡ Думаю на сверхзвуке...",
+            "⚡ ХАОС-АНАЛИЗ ЗАПРОСА...",
             duration_ms=0,
             bounce=False,
             force=True,
@@ -171,7 +171,7 @@ class DesktopAssistantApp:
         """Сворачивает персонажа в системный трей."""
         self.character.hide()
         self.tray.showMessage(
-            "Соник в трее",
+            "Шэдоу в трее",
             "Помощник свернут в системный трей. Кликните по значку, "
             "чтобы вернуть его.",
         )
@@ -185,7 +185,7 @@ class DesktopAssistantApp:
 
     def open_create_dialog(self) -> None:
         """Открывает модальное окно создания новой команды."""
-        icon_path = self._base_dir / "assets" / "sonic_icon.png"
+        icon_path = self._base_dir / "assets" / "shadow_icon.png"
         dlg = CreateCommandDialog(
             self.command_manager, parent=None, icon_path=icon_path
         )
@@ -197,7 +197,7 @@ class DesktopAssistantApp:
 
     def open_run_dialog(self) -> None:
         """Открывает модальное окно выбора и выполнения команд."""
-        icon_path = self._base_dir / "assets" / "sonic_icon.png"
+        icon_path = self._base_dir / "assets" / "shadow_icon.png"
         dlg = RunCommandDialog(
             self.command_manager, parent=None, icon_path=icon_path
         )

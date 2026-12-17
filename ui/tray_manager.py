@@ -21,7 +21,7 @@ class TrayIconManager(QSystemTrayIcon):
 
     def __init__(self, icon_path: Path, parent=None) -> None:
         super().__init__(QIcon(str(icon_path)), parent)
-        self.setToolTip("Соник — десктопный помощник")
+        self.setToolTip("Шэдоу — 16-bit десктопный помощник")
         self._menu = self._build_menu()
         self.setContextMenu(self._menu)
         self.activated.connect(self._on_activated)

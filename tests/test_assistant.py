@@ -119,7 +119,7 @@ class SonicAssistantTestCase(unittest.TestCase):
             self.assertEqual(loaded.settings.scale, clamp_scale(2.5))
 
             loaded.reset_defaults()
-            self.assertEqual(loaded.settings.name, "Соник")
+            self.assertEqual(loaded.settings.name, "Шэдоу")
             self.assertEqual(loaded.settings.scale, 1.0)
             self.assertTrue(loaded.settings.jokes_enabled)
 
