@@ -181,7 +181,7 @@ class CharacterWidget(QWidget):
         down.setDuration(180)
         down.setStartValue(peak)
         down.setEndValue(start)
-        down.setEasingCurve(QEasingCurve.Type.BounceOut)
+        down.setEasingCurve(QEasingCurve.Type.OutBounce)
 
         self._jump_group = QSequentialAnimationGroup(self)
         self._jump_group.addAnimation(up)
