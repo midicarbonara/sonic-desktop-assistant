@@ -1,7 +1,9 @@
-"""Виджет персонажа Соника: фиксированный холст, масштаб и анимация."""
+"""Виджет персонажа Соника: фиксированный холст, масштаб и живая анимация."""
 
+import math
 from pathlib import Path
-from typing import Callable, List, Optional
+import random
+from typing import Callable, Dict, List, Optional
 
 from PyQt6.QtCore import (
     QEasingCurve,
@@ -89,6 +91,10 @@ class CharacterWidget(QWidget):
         self._sprite_w = self.BASE_SPRITE_W
         self._sprite_h = self.BASE_SPRITE_H
         self._sprite_base_pos = QPoint(22, self.JUMP_HEADROOM)
+        self._pose_pixmaps: Dict[str, QPixmap] = {}
+        self._current_pose = "idle"
+        self._idle_phase = 0.0
+        self._next_idle_action = "ring"
 
         self.setWindowFlags(
             Qt.WindowType.FramelessWindowHint
@@ -103,11 +109,22 @@ class CharacterWidget(QWidget):
         self._bubble_timer.setSingleShot(True)
         self._bubble_timer.timeout.connect(self.hide_speech)
 
+        # Плавная пассивная анимация «дыхания» спрайта (без смещения окна)
+        self._breathe_timer = QTimer(self)
+        self._breathe_timer.timeout.connect(self._on_breathe_tick)
+        self._breathe_timer.start(45)
+
+        # Автоматическая смена пассивных поз: крутит кольцо / зевает
+        self._pose_timer = QTimer(self)
+        self._pose_timer.setSingleShot(True)
+        self._pose_timer.timeout.connect(self._on_idle_pose_timeout)
+
         self._apply_scale_geometry(
             self._settings_mgr.settings.scale, keep_anchor=False
         )
         self.apply_settings()
         self._restore_position()
+        self._schedule_next_idle_pose()
 
     def _build_ui(self) -> None:
         layout = QVBoxLayout(self)
@@ -154,13 +171,13 @@ class CharacterWidget(QWidget):
             self.bubble_slot, alignment=Qt.AlignmentFlag.AlignHCenter
         )
 
-        # 2. Фиксированная сцена спрайта: прыгает только спрайт, не окно
+        # 2. Фиксированная сцена спрайта: анимируется только спрайт, не окно
         self.sprite_stage = QWidget(self)
         self.image_label = QLabel(self.sprite_stage)
         self.image_label.setAlignment(Qt.AlignmentFlag.AlignCenter)
         self.image_label.setCursor(Qt.CursorShape.OpenHandCursor)
         self.image_label.setToolTip(
-            "ЛКМ — перетащить | 2×ЛКМ — прикол | Колесо — размер | ПКМ — меню"
+            "ЛКМ — перетащить | 2×ЛКМ — шутка | Колесо — размер | ПКМ — меню"
         )
         sprite_shadow = QGraphicsDropShadowEffect(self.image_label)
         sprite_shadow.setBlurRadius(20)
@@ -196,6 +213,92 @@ class CharacterWidget(QWidget):
             self.name_label, alignment=Qt.AlignmentFlag.AlignHCenter
         )
 
+    def _is_jumping(self) -> bool:
+        return (
+            self._jump_group is not None
+            and self._jump_group.state()
+            == QSequentialAnimationGroup.State.Running
+        )
+
+    def _using_default_sonic(self) -> bool:
+        raw = self._settings_mgr.settings.image_path
+        return not raw or not Path(raw).is_file()
+
+    def _load_scaled_pixmap(self, path: Path) -> QPixmap:
+        pix = QPixmap(str(path))
+        if pix.isNull():
+            return pix
+        return pix.scaled(
+            self._sprite_w,
+            self._sprite_h,
+            Qt.AspectRatioMode.KeepAspectRatio,
+            Qt.TransformationMode.SmoothTransformation,
+        )
+
+    def _rebuild_pose_cache(self) -> None:
+        """Кэширует спрайты Соника (обычный, крутит кольцо, зевает)."""
+        self._pose_pixmaps.clear()
+        if not self._using_default_sonic():
+            custom = Path(self._settings_mgr.settings.image_path)
+            self._pose_pixmaps["idle"] = self._load_scaled_pixmap(custom)
+            return
+
+        assets_dir = self._default_image.parent
+        pose_files = {
+            "idle": self._default_image,
+            "ring": assets_dir / "sonic_ring.png",
+            "yawn": assets_dir / "sonic_yawn.png",
+        }
+        for key, fpath in pose_files.items():
+            if fpath.is_file():
+                self._pose_pixmaps[key] = self._load_scaled_pixmap(fpath)
+
+    def set_pose(self, pose: str) -> None:
+        """Переключает активную позу персонажа без изменения геометрии."""
+        target = pose if pose in self._pose_pixmaps else "idle"
+        self._current_pose = target
+        pix = self._pose_pixmaps.get(target)
+        if pix is not None and not pix.isNull():
+            self.image_label.setPixmap(pix)
+
+    def _schedule_next_idle_pose(self) -> None:
+        """Запускает ожидание до следующей пассивной анимации Соника."""
+        delay_ms = random.randint(5500, 8500)
+        self._pose_timer.start(delay_ms)
+
+    def _on_idle_pose_timeout(self) -> None:
+        """Чередует пассивные позы: крутит кольцо на пальце / зевает."""
+        if not self._using_default_sonic() or self._dragging:
+            self._schedule_next_idle_pose()
+            return
+
+        if self._current_pose != "idle":
+            self.set_pose("idle")
+            self._schedule_next_idle_pose()
+            return
+
+        action = self._next_idle_action
+        self._next_idle_action = "yawn" if action == "ring" else "ring"
+        if action in self._pose_pixmaps:
+            self.set_pose(action)
+            hold_ms = 4600 if action == "ring" else 3600
+            self._pose_timer.start(hold_ms)
+        else:
+            self._schedule_next_idle_pose()
+
+    def _on_breathe_tick(self) -> None:
+        """Мягкое пассивное покачивание спрайта (дыхание / вращение кольца)."""
+        if self._dragging or self._is_jumping() or not self.isVisible():
+            return
+        speed = 0.24 if self._current_pose == "ring" else 0.13
+        amp = 3.2 if self._current_pose == "ring" else 2.2
+        self._idle_phase = (self._idle_phase + speed) % (2.0 * math.pi)
+        offset_y = int(round(math.sin(self._idle_phase) * amp))
+        self.image_label.move(
+            self._sprite_base_pos.x(),
+            self._sprite_base_pos.y() + offset_y,
+        )
+
     def _apply_scale_geometry(
         self, scale: float, keep_anchor: bool = True
     ) -> None:
@@ -210,7 +313,7 @@ class CharacterWidget(QWidget):
         self._sprite_w = int(round(self.BASE_SPRITE_W * clamped))
         self._sprite_h = int(round(self.BASE_SPRITE_H * clamped))
         stage_w = max(220, self._sprite_w + 44)
-        stage_h = self._sprite_h + self.JUMP_HEADROOM + 4
+        stage_h = self._sprite_h + self.JUMP_HEADROOM + 6
 
         self.sprite_stage.setFixedSize(stage_w, stage_h)
         self.image_label.setFixedSize(self._sprite_w, self._sprite_h)
@@ -262,23 +365,11 @@ class CharacterWidget(QWidget):
             self.say(f"Размер обновлён: {pct}%!", duration_ms=2200)
 
     def apply_settings(self) -> None:
-        """Обновляет изображение и подпись персонажа согласно настройкам."""
-        settings = self._settings_mgr.settings
-        img_path = Path(settings.image_path) if settings.image_path else None
-        if img_path is None or not img_path.is_file():
-            img_path = self._default_image
-
-        pixmap = QPixmap(str(img_path))
-        if not pixmap.isNull():
-            scaled = pixmap.scaled(
-                self._sprite_w,
-                self._sprite_h,
-                Qt.AspectRatioMode.KeepAspectRatio,
-                Qt.TransformationMode.SmoothTransformation,
-            )
-            self.image_label.setPixmap(scaled)
-
-        self.name_label.setText(f"⚡ {settings.name} — твой помощник")
+        """Обновляет изображение, позы и подпись согласно настройкам."""
+        self._rebuild_pose_cache()
+        self.set_pose(self._current_pose)
+        name = self._settings_mgr.settings.name
+        self.name_label.setText(f"⚡ {name} — твой помощник")
 
     def say(
         self,
@@ -294,6 +385,8 @@ class CharacterWidget(QWidget):
             and duration_ms > 0
         ):
             return
+        self.set_pose("idle")
+        self._schedule_next_idle_pose()
         self._bubble_timer.stop()
         if self._fade_anim is not None:
             self._fade_anim.stop()
@@ -335,7 +428,7 @@ class CharacterWidget(QWidget):
         """Плавный прыжок спрайта внутри фиксированной сцены (без дрейфа)."""
         if self._jump_group is not None:
             self._jump_group.stop()
-            self.image_label.move(self._sprite_base_pos)
+        self.image_label.move(self._sprite_base_pos)
 
         start = QPoint(self._sprite_base_pos)
         peak = QPoint(start.x(), max(0, start.y() - 18))
@@ -396,6 +489,7 @@ class CharacterWidget(QWidget):
             ):
                 return
             self._dragging = True
+            self.set_pose("idle")
             self.image_label.setCursor(Qt.CursorShape.ClosedHandCursor)
             self.move(cur - self._drag_offset)
             event.accept()
@@ -406,6 +500,7 @@ class CharacterWidget(QWidget):
                 self._settings_mgr.settings.pos_x = self.x()
                 self._settings_mgr.settings.pos_y = self.y()
                 self._settings_mgr.save()
+                self._schedule_next_idle_pose()
             self._drag_offset = None
             self._press_global = None
             self._dragging = False
@@ -430,7 +525,6 @@ class CharacterWidget(QWidget):
         act_create.triggered.connect(self.create_requested.emit)
         menu.addAction(act_create)
 
-        # Подменю быстрого запуска сохранённых команд в 1 клик
         if self._commands_provider is not None:
             commands = self._commands_provider()
             if commands:
@@ -461,7 +555,6 @@ class CharacterWidget(QWidget):
 
         menu.addSeparator()
 
-        # Подменю изменения размера персонажа
         cur_scale = self._settings_mgr.settings.scale
         cur_pct = int(round(cur_scale * 100))
         size_menu = menu.addMenu(f"📐  Размер ({cur_pct}%)")

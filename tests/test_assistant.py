@@ -16,7 +16,12 @@ from core.commands import (
     RestartCommand,
     ShutdownCommand,
 )
-from core.phrases import pick_action_phrase, pick_greeting, pick_joke
+from core.phrases import (
+    JOKE_PHRASES,
+    pick_action_phrase,
+    pick_greeting,
+    pick_joke,
+)
 from core.storage import CommandManager, SettingsManager, clamp_scale
 
 
@@ -120,7 +125,9 @@ class SonicAssistantTestCase(unittest.TestCase):
 
     def test_phrases_non_empty(self) -> None:
         self.assertTrue(pick_greeting())
-        self.assertTrue(pick_joke())
+        self.assertGreaterEqual(len(JOKE_PHRASES), 50)
+        drawn = {pick_joke() for _ in range(len(JOKE_PHRASES))}
+        self.assertEqual(len(drawn), len(JOKE_PHRASES))
         for cmd_type in CommandType:
             self.assertTrue(pick_action_phrase(cmd_type))
 
