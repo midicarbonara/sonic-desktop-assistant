@@ -1,4 +1,4 @@
-"""Ретро-пиксельный виджет Соника (30 FPS анимации, прогулка, ИИ-чат)."""
+"""16-bit ретро-пиксельный Соник: 33 кадра, Супер Соник, Изумруды и ИИ-чат."""
 
 from dataclasses import dataclass
 import math
@@ -8,6 +8,7 @@ from typing import Callable, Dict, List, Optional
 
 from PyQt6.QtCore import (
     QEasingCurve,
+    QEvent,
     QPoint,
     QPropertyAnimation,
     QTimer,
@@ -18,6 +19,7 @@ from PyQt6.QtGui import (
     QAction,
     QColor,
     QFont,
+    QKeyEvent,
     QMouseEvent,
     QPainter,
     QPixmap,
@@ -45,6 +47,16 @@ from core.phrases import pick_joke
 from core.storage import SettingsManager, clamp_scale
 
 RETRO_FONT = "'Consolas', 'Courier New', monospace"
+
+CHAOS_EMERALDS = [
+    QColor("#EF4444"),  # Красный
+    QColor("#3B82F6"),  # Синий
+    QColor("#FACC15"),  # Жёлтый
+    QColor("#22C55E"),  # Зелёный
+    QColor("#06B6D4"),  # Голубой
+    QColor("#A855F7"),  # Фиолетовый
+    QColor("#F8FAFC"),  # Белый
+]
 
 MENU_QSS = (
     "QMenu {"
@@ -90,7 +102,7 @@ SCROLL_QSS = (
 
 @dataclass
 class PixelParticle:
-    """Пиксельная частица (пыль, искра Spin-Dash, блеск кольца, Zzz)."""
+    """Пиксельная частица (пыль, искра Spin-Dash, блеск, Zzz)."""
 
     x: float
     y: float
@@ -103,8 +115,20 @@ class PixelParticle:
     glyph: str = ""
 
 
+def _draw_chaos_emerald(
+    painter: QPainter, cx: int, cy: int, color: QColor
+) -> None:
+    """Рисует 16-битный пиксельный Изумруд Хаоса с бликом."""
+    outline = QColor("#0B1026")
+    painter.fillRect(cx - 5, cy - 8, 10, 16, outline)
+    painter.fillRect(cx - 7, cy - 4, 14, 8, outline)
+    painter.fillRect(cx - 3, cy - 6, 6, 12, color)
+    painter.fillRect(cx - 5, cy - 2, 10, 4, color)
+    painter.fillRect(cx - 2, cy - 5, 3, 3, QColor("#FFFFFF"))
+
+
 class PixelSpriteStage(QWidget):
-    """Игровая сцена 30 FPS: покадровые спрайты, прыжки и частицы."""
+    """Игровая сцена 30 FPS: спрайты, 7 Изумрудов Хаоса и частицы."""
 
     def __init__(self, parent: QWidget) -> None:
         super().__init__(parent)
@@ -113,6 +137,9 @@ class PixelSpriteStage(QWidget):
         self._pixmap: Optional[QPixmap] = None
         self._facing_left = False
         self._offset_y = 0
+        self._super_aura = False
+        self._emerald_progress = -1.0
+        self._emerald_angle = 0.0
         self._particles: List[PixelParticle] = []
 
     def set_frame(
@@ -120,14 +147,20 @@ class PixelSpriteStage(QWidget):
         pixmap: Optional[QPixmap],
         facing_left: bool = False,
         offset_y: int = 0,
+        super_aura: bool = False,
+        emerald_progress: float = -1.0,
+        emerald_angle: float = 0.0,
     ) -> None:
         self._pixmap = pixmap
         self._facing_left = facing_left
         self._offset_y = offset_y
+        self._super_aura = super_aura
+        self._emerald_progress = emerald_progress
+        self._emerald_angle = emerald_angle
         self.update()
 
     def spawn_particle(self, particle: PixelParticle) -> None:
-        if len(self._particles) < 28:
+        if len(self._particles) < 42:
             self._particles.append(particle)
 
     def step_particles(self) -> None:
@@ -140,17 +173,48 @@ class PixelSpriteStage(QWidget):
                 alive.append(p)
         self._particles = alive
 
+    def _emerald_positions(self) -> List[tuple]:
+        """Возвращает 3D-координаты 7 Изумрудов Хаоса на орбите."""
+        if self._emerald_progress < 0.0:
+            return []
+        cx = self.width() / 2.0
+        cy = self.height() * 0.56
+        shrink = max(0.22, 1.0 - self._emerald_progress * 0.78)
+        rx = min(self.width() * 0.42, 82.0) * shrink
+        ry = 30.0 * shrink
+        items = []
+        for idx, col in enumerate(CHAOS_EMERALDS):
+            ang = self._emerald_angle + idx * (2.0 * math.pi / 7.0)
+            ex = int(round(cx + math.cos(ang) * rx))
+            ey = int(round(cy + math.sin(ang) * ry))
+            in_front = math.sin(ang) >= 0.0
+            items.append((in_front, ex, ey, col))
+        return items
+
     def paintEvent(self, _event) -> None:
         painter = QPainter(self)
         painter.setRenderHint(QPainter.RenderHint.SmoothPixmapTransform, False)
 
-        # Пиксельная тень под ногами
+        emeralds = self._emerald_positions()
+        for in_front, ex, ey, col in emeralds:
+            if not in_front:
+                _draw_chaos_emerald(painter, ex, ey, col)
+
         if self._pixmap is not None and not self._pixmap.isNull():
-            sh_w = max(44, int(self._pixmap.width() * 0.48))
-            sh_h = 8
+            sh_w = max(46, int(self._pixmap.width() * 0.48))
             sh_x = (self.width() - sh_w) // 2
             sh_y = self.height() - 12
-            painter.fillRect(sh_x, sh_y, sh_w, sh_h, QColor(5, 8, 22, 130))
+            if self._super_aura:
+                painter.fillRect(
+                    sh_x - 6, sh_y - 2, sh_w + 12, 10, QColor(250, 204, 21, 90)
+                )
+                painter.fillRect(
+                    sh_x, sh_y, sh_w, 6, QColor(254, 240, 138, 175)
+                )
+            else:
+                painter.fillRect(
+                    sh_x, sh_y, sh_w, 8, QColor(5, 8, 22, 130)
+                )
 
             pix = self._pixmap
             if self._facing_left:
@@ -162,7 +226,10 @@ class PixelSpriteStage(QWidget):
             draw_y = self.height() - pix.height() - 6 + self._offset_y
             painter.drawPixmap(draw_x, draw_y, pix)
 
-        # Пиксельные эффекты (пыль, искры, Zzz)
+        for in_front, ex, ey, col in emeralds:
+            if in_front:
+                _draw_chaos_emerald(painter, ex, ey, col)
+
         for p in self._particles:
             alpha = int(255 * (p.life / max(1, p.max_life)))
             col = QColor(p.color)
@@ -178,7 +245,7 @@ class PixelSpriteStage(QWidget):
 
 
 class CharacterWidget(QWidget):
-    """Ретро-пиксельный Соник с 30 FPS анимацией, прогулкой и ИИ-чатом."""
+    """Ретро-пиксельный Соник: Супер Соник, 14+ анимаций и ИИ-чат по клику."""
 
     run_requested = pyqtSignal()
     create_requested = pyqtSignal()
@@ -192,7 +259,7 @@ class CharacterWidget(QWidget):
     BASE_SPRITE_SIZE = 160
     BUBBLE_SLOT_W = 312
     BUBBLE_SLOT_H = 144
-    JUMP_HEADROOM = 34
+    JUMP_HEADROOM = 38
     CHAT_BAR_H = 38
 
     def __init__(
@@ -213,18 +280,20 @@ class CharacterWidget(QWidget):
         self._ai_busy = False
         self._menu_open = False
 
-        # Игровое состояние (30 FPS)
+        # Игровое состояние 30 FPS
         self._sprite_size = self.BASE_SPRITE_SIZE
         self._raw_frames: Dict[str, List[QPixmap]] = {}
         self._scaled_frames: Dict[str, List[QPixmap]] = {}
-        self._state = "idle"
+        self._state = "wave"
         self._state_ticks = 0
-        self._state_duration = 110
+        self._state_duration = 75
         self._facing_left = False
         self._move_vx = 0.0
         self._jump_ticks = 0
         self._jump_total = 16
         self._tick_counter = 0
+        self._super_ticks = 0
+        self._emerald_angle = 0.0
 
         self.setWindowFlags(
             Qt.WindowType.FramelessWindowHint
@@ -238,6 +307,11 @@ class CharacterWidget(QWidget):
         self._bubble_timer = QTimer(self)
         self._bubble_timer.setSingleShot(True)
         self._bubble_timer.timeout.connect(self.hide_speech)
+
+        # Разделение одиночного клика (открыть чат) и двойного (шутка)
+        self._single_click_timer = QTimer(self)
+        self._single_click_timer.setSingleShot(True)
+        self._single_click_timer.timeout.connect(self.toggle_chat_bar)
 
         self._load_raw_sprites()
         self._apply_scale_geometry(
@@ -333,14 +407,20 @@ class CharacterWidget(QWidget):
         # 2. Игровая пиксельная сцена 30 FPS
         self.sprite_stage = PixelSpriteStage(self)
         self.sprite_stage.setToolTip(
-            "ЛКМ — перетащить | 2×ЛКМ — шутка | Колесо — размер | ПКМ — меню"
+            "Клик — ИИ-чат | 2×ЛКМ — шутка | Тащить — ЛКМ | ПКМ — меню"
         )
         layout.addWidget(
             self.sprite_stage, alignment=Qt.AlignmentFlag.AlignHCenter
         )
 
-        # 3. Ретро-пиксельная строка ИИ-чата прямо под Соником
-        self.chat_bar = QFrame(self)
+        # 3. Фиксированный нижний слот чата (скрыт, пока не кликнешь!)
+        self.chat_slot = QWidget(self)
+        self.chat_slot.setFixedSize(298, self.CHAT_BAR_H)
+        chat_slot_lay = QVBoxLayout(self.chat_slot)
+        chat_slot_lay.setContentsMargins(0, 0, 0, 0)
+        chat_slot_lay.setAlignment(Qt.AlignmentFlag.AlignCenter)
+
+        self.chat_bar = QFrame(self.chat_slot)
         self.chat_bar.setFixedSize(296, self.CHAT_BAR_H)
         self.chat_bar.setStyleSheet(
             "QFrame {"
@@ -365,12 +445,13 @@ class CharacterWidget(QWidget):
             "}"
         )
         self.chat_input.returnPressed.connect(self._submit_ai_prompt)
+        self.chat_input.installEventFilter(self)
         c_row.addWidget(self.chat_input, stretch=1)
 
         self.send_btn = QPushButton("▶", self.chat_bar)
         self.send_btn.setFixedSize(30, 26)
         self.send_btn.setCursor(Qt.CursorShape.PointingHandCursor)
-        self.send_btn.setToolTip("Отправить вопрос Сонику (Enter)")
+        self.send_btn.setToolTip("Отправить вопрос (Enter) | Esc — скрыть")
         self.send_btn.setStyleSheet(
             "QPushButton {"
             "  background-color: #1D4ED8; color: #FACC15;"
@@ -384,16 +465,51 @@ class CharacterWidget(QWidget):
         self.send_btn.clicked.connect(self._submit_ai_prompt)
         c_row.addWidget(self.send_btn)
 
+        self.chat_bar.hide()
+        chat_slot_lay.addWidget(self.chat_bar)
         layout.addWidget(
-            self.chat_bar, alignment=Qt.AlignmentFlag.AlignHCenter
+            self.chat_slot, alignment=Qt.AlignmentFlag.AlignHCenter
         )
+
+    def eventFilter(self, obj, event) -> bool:
+        """Скрывает строку чата по клавише Esc."""
+        if (
+            obj is self.chat_input
+            and event.type() == QEvent.Type.KeyPress
+            and isinstance(event, QKeyEvent)
+            and event.key() == Qt.Key.Key_Escape
+        ):
+            self.hide_chat_bar()
+            return True
+        return super().eventFilter(obj, event)
+
+    def show_chat_bar(self) -> None:
+        """Показывает строку ИИ-чата под Соником и ставит фокус ввода."""
+        self.chat_bar.show()
+        self.activateWindow()
+        self.chat_input.setFocus()
+        if self._state in ("run", "dash", "super_fly", "super_dash"):
+            target = "super_hover" if self._super_ticks > 0 else "idle"
+            self._enter_state(target, 120)
+
+    def hide_chat_bar(self) -> None:
+        """Прячет строку ИИ-чата, оставляя на рабочем столе только Соника."""
+        self.chat_bar.hide()
+        self.chat_input.clearFocus()
+
+    def toggle_chat_bar(self) -> None:
+        """Переключает видимость строки ИИ-чата по одиночному клику."""
+        if self.chat_bar.isVisible():
+            self.hide_chat_bar()
+        else:
+            self.show_chat_bar()
 
     def _using_default_sonic(self) -> bool:
         raw = self._settings_mgr.settings.image_path
         return not raw or not Path(raw).is_file()
 
     def _load_raw_sprites(self) -> None:
-        """Загружает все 16-битные пиксельные кадры из assets/pixel/."""
+        """Загружает все 33 пиксельных кадра из assets/pixel/."""
         pixel_dir = self._default_image.parent / "pixel"
         groups = {
             "idle": [f"idle_{i}.png" for i in range(4)],
@@ -401,6 +517,14 @@ class CharacterWidget(QWidget):
             "spin": [f"spin_{i}.png" for i in range(8)],
             "yawn": ["yawn_0.png"],
             "nap": ["nap_0.png"],
+            "chili": ["chili_0.png"],
+            "victory": ["victory_0.png"],
+            "stretch": ["stretch_0.png"],
+            "wave": ["wave_0.png"],
+            "powerup": ["powerup_0.png"],
+            "super_idle": ["super_idle_0.png"],
+            "super_fly": ["super_fly_0.png"],
+            "super_spin": [f"super_spin_{i}.png" for i in range(8)],
         }
         self._raw_frames.clear()
         for key, files in groups.items():
@@ -455,8 +579,8 @@ class CharacterWidget(QWidget):
         return (
             self._dragging
             or self._menu_open
+            or self.chat_bar.isVisible()
             or self.chat_input.hasFocus()
-            or self.chat_bar.underMouse()
         )
 
     def _enter_state(self, state: str, duration_ticks: int) -> None:
@@ -464,52 +588,112 @@ class CharacterWidget(QWidget):
         self._state_ticks = 0
         self._state_duration = duration_ticks
         if state == "run":
-            direction = -1.0 if self._facing_left else 1.0
-            self._move_vx = direction * 3.6
+            self._move_vx = (-1.0 if self._facing_left else 1.0) * 3.8
         elif state == "dash":
-            direction = -1.0 if self._facing_left else 1.0
-            self._move_vx = direction * 6.5
+            self._move_vx = (-1.0 if self._facing_left else 1.0) * 6.8
+        elif state == "super_fly":
+            self._move_vx = (-1.0 if self._facing_left else 1.0) * 5.6
+        elif state == "super_dash":
+            self._move_vx = (-1.0 if self._facing_left else 1.0) * 8.2
         else:
             self._move_vx = 0.0
 
+    def trigger_super_sonic(self, announce: bool = True) -> None:
+        """Запускает трансформацию с 7 Изумрудами Хаоса в Супер Соника."""
+        if not self._using_default_sonic():
+            return
+        self._emerald_angle = 0.0
+        self._enter_state("transform", 72)
+        if announce:
+            self.say(
+                "7 ИЗУМРУДОВ ХАОСА! СУПЕР СОНИК АКТИВИРОВАН!",
+                duration_ms=4200,
+                bounce=False,
+                force=True,
+            )
+
+    def _burst_golden_stars(self, count: int = 16) -> None:
+        """Взрыв золотых пиксельных звёзд при превращении в Супер Соника."""
+        cx = self.sprite_stage.width() / 2.0
+        cy = self.sprite_stage.height() * 0.55
+        for i in range(count):
+            ang = i * (2.0 * math.pi / count) + random.uniform(-0.15, 0.15)
+            spd = random.uniform(2.2, 4.8)
+            col = random.choice([QColor("#FACC15"), QColor("#FEF08A")])
+            self.sprite_stage.spawn_particle(
+                PixelParticle(
+                    x=cx,
+                    y=cy,
+                    vx=math.cos(ang) * spd,
+                    vy=math.sin(ang) * spd,
+                    life=18,
+                    max_life=18,
+                    color=col,
+                    size=random.choice([4, 6]),
+                )
+            )
+
     def _choose_next_behavior(self) -> None:
-        """Выбирает следующее автономное действие Соника (как в Pets GPT)."""
+        """Выбирает следующее автономное действие (14+ анимаций!)."""
         if not self._using_default_sonic():
             self._enter_state("idle", 120)
             return
 
+        # Завершение трансформации -> вход в форму Супер Соника (~12 сек)
+        if self._state == "transform":
+            self._super_ticks = 360
+            self._burst_golden_stars(18)
+            self._enter_state("super_hover", 75)
+            return
+
+        # Поведение в золотой форме Супер Соника
+        if self._super_ticks > 0:
+            roam = self._settings_mgr.settings.roam_enabled
+            if roam and not self._is_user_focused():
+                nxt = random.choice(["super_fly", "super_dash", "super_hover"])
+                if nxt in ("super_fly", "super_dash"):
+                    self._facing_left = random.choice([True, False])
+                    self._enter_state(nxt, 50 if nxt == "super_fly" else 34)
+                    return
+            self._enter_state("super_hover", 80)
+            return
+
         if self._state == "yawn":
-            self._enter_state("nap", random.randint(150, 220))
+            self._enter_state("nap", random.randint(140, 210))
             return
 
         roam = self._settings_mgr.settings.roam_enabled
         if self._state in ("run", "dash"):
             self._enter_state(
-                random.choice(["idle", "ring", "tap"]),
-                random.randint(75, 130),
+                random.choice(["idle", "ring", "chili", "victory", "tap"]),
+                random.randint(70, 120),
             )
             return
 
         if roam and not self._is_user_focused():
-            pool = ["run", "run", "dash", "ring", "tap", "yawn", "idle"]
+            pool = [
+                "run", "run", "dash", "ring", "tap", "chili",
+                "victory", "stretch", "wave", "yawn", "transform",
+            ]
         else:
-            pool = ["ring", "tap", "yawn", "spin_idle", "idle"]
+            pool = [
+                "ring", "tap", "chili", "victory", "stretch",
+                "wave", "yawn", "spin_idle", "transform", "idle",
+            ]
 
         choice = random.choice(pool)
-        if choice in ("run", "dash"):
+        if choice == "transform":
+            self.trigger_super_sonic(announce=False)
+        elif choice in ("run", "dash"):
             self._facing_left = random.choice([True, False])
-            dur = random.randint(45, 95) if choice == "run" else 34
+            dur = random.randint(45, 90) if choice == "run" else 32
             self._enter_state(choice, dur)
-        elif choice == "ring":
-            self._enter_state("ring", random.randint(105, 145))
-        elif choice == "tap":
-            self._enter_state("tap", random.randint(85, 125))
         elif choice == "yawn":
             self._enter_state("yawn", 65)
         elif choice == "spin_idle":
             self._enter_state("spin_idle", 42)
         else:
-            self._enter_state("idle", random.randint(70, 110))
+            self._enter_state(choice, random.randint(85, 130))
 
     def _move_roaming(self) -> None:
         """Плавно перемещает Соника по горизонтали в пределах экрана."""
@@ -533,61 +717,98 @@ class CharacterWidget(QWidget):
         self.move(new_x, self.y())
 
     def _spawn_state_particles(self) -> None:
-        """Генерирует пиксельные эффекты под текущее состояние Соника."""
+        """Генерирует пиксельные эффекты под текущее состояние."""
         w = self.sprite_stage.width()
         h = self.sprite_stage.height()
         cx = w / 2.0
+        is_super = self._super_ticks > 0 or self._state == "transform"
 
-        if self._state in ("run", "dash") and self._tick_counter % 4 == 0:
-            dir_x = 1.0 if self._facing_left else -1.0
-            color = (
-                QColor("#38BDF8")
-                if self._state == "dash"
-                else QColor("#E2E8F0")
-            )
+        if self._state in ("run", "dash", "super_fly", "super_dash"):
+            if self._tick_counter % 3 == 0:
+                dir_x = 1.0 if self._facing_left else -1.0
+                if is_super:
+                    col = random.choice(
+                        [QColor("#FACC15"), QColor("#FEF08A")]
+                    )
+                elif self._state == "dash":
+                    col = QColor("#38BDF8")
+                else:
+                    col = QColor("#E2E8F0")
+                y_off = 50 if self._state == "super_fly" else 18
+                self.sprite_stage.spawn_particle(
+                    PixelParticle(
+                        x=cx + dir_x * (self._sprite_size * 0.24),
+                        y=h - y_off + random.uniform(-10, 6),
+                        vx=dir_x * random.uniform(1.2, 2.8),
+                        vy=random.uniform(-0.8, 0.4),
+                        life=13,
+                        max_life=13,
+                        color=col,
+                        size=5,
+                    )
+                )
+        elif is_super and self._tick_counter % 3 == 0:
             self.sprite_stage.spawn_particle(
                 PixelParticle(
-                    x=cx + dir_x * (self._sprite_size * 0.22),
-                    y=h - 18 + random.uniform(-4, 2),
-                    vx=dir_x * random.uniform(1.0, 2.4),
-                    vy=random.uniform(-0.8, -0.2),
-                    life=12,
-                    max_life=12,
-                    color=color,
-                    size=5,
+                    x=cx + random.uniform(-44, 44),
+                    y=h - random.uniform(22, 118),
+                    vx=random.uniform(-0.6, 0.6),
+                    vy=random.uniform(-2.0, -0.7),
+                    life=16,
+                    max_life=16,
+                    color=random.choice(
+                        [QColor("#FACC15"), QColor("#FEF08A")]
+                    ),
+                    size=random.choice([4, 5]),
                 )
             )
         elif (
             self._state in ("spin_idle", "ai_think")
             or self._jump_ticks > 0
         ) and self._tick_counter % 3 == 0:
-            angle = random.uniform(0, 2 * math.pi)
+            ang = random.uniform(0, 2 * math.pi)
             col = random.choice([QColor("#38BDF8"), QColor("#FACC15")])
             self.sprite_stage.spawn_particle(
                 PixelParticle(
-                    x=cx + math.cos(angle) * 28,
-                    y=h - 56 + math.sin(angle) * 24,
-                    vx=math.cos(angle) * 1.8,
-                    vy=math.sin(angle) * 1.8,
+                    x=cx + math.cos(ang) * 28,
+                    y=h - 56 + math.sin(ang) * 24,
+                    vx=math.cos(ang) * 1.8,
+                    vy=math.sin(ang) * 1.8,
                     life=10,
                     max_life=10,
                     color=col,
                     size=4,
                 )
             )
-        elif self._state == "ring" and self._tick_counter % 6 == 0:
-            rx = cx + (-36 if self._facing_left else 36)
-            ry = h - self._sprite_size * 0.72
+        elif (
+            self._state in ("ring", "victory") and self._tick_counter % 6 == 0
+        ):
+            rx = cx + (-34 if self._facing_left else 34)
+            ry = h - self._sprite_size * 0.75
             self.sprite_stage.spawn_particle(
                 PixelParticle(
-                    x=rx + random.uniform(-12, 12),
-                    y=ry + random.uniform(-12, 12),
+                    x=rx + random.uniform(-16, 16),
+                    y=ry + random.uniform(-14, 14),
                     vx=random.uniform(-0.4, 0.4),
-                    vy=random.uniform(-0.9, -0.3),
-                    life=14,
-                    max_life=14,
+                    vy=random.uniform(-1.0, -0.3),
+                    life=15,
+                    max_life=15,
                     color=QColor("#FACC15"),
                     size=4,
+                )
+            )
+        elif self._state == "chili" and self._tick_counter % 14 == 0:
+            self.sprite_stage.spawn_particle(
+                PixelParticle(
+                    x=cx + random.uniform(-10, 24),
+                    y=h - self._sprite_size * 0.72,
+                    vx=random.uniform(-0.3, 0.4),
+                    vy=-1.0,
+                    life=22,
+                    max_life=22,
+                    color=QColor("#FB7185"),
+                    size=9,
+                    glyph="♥",
                 )
             )
         elif self._state == "nap" and self._tick_counter % 20 == 0:
@@ -606,7 +827,7 @@ class CharacterWidget(QWidget):
             )
 
     def _on_game_tick(self) -> None:
-        """Главный 30 FPS цикл покадровой анимации, прыжков и прогулки."""
+        """Главный 30 FPS цикл покадровой анимации, Изумрудов и прогулки."""
         if not self.isVisible():
             return
 
@@ -614,35 +835,74 @@ class CharacterWidget(QWidget):
         self._state_ticks += 1
         self.sprite_stage.step_particles()
 
-        # Если пользователь печатает или открыл меню — остановиться на месте
-        if self._is_user_focused() and self._state in ("run", "dash"):
-            self._enter_state("idle", 90)
+        if self._super_ticks > 0:
+            self._super_ticks -= 1
+            if self._super_ticks == 0 and self._state.startswith("super_"):
+                self._enter_state("idle", 100)
 
-        # Состояние «ИИ думает» — заряженный Spin-Dash на месте
+        if self._is_user_focused() and self._state in (
+            "run", "dash", "super_fly", "super_dash"
+        ):
+            nxt = "super_hover" if self._super_ticks > 0 else "idle"
+            self._enter_state(nxt, 90)
+
+        is_super = self._super_ticks > 0
+        spin_group = "super_spin" if is_super else "spin"
+
+        # 1. ИИ думает -> Spin-Dash зарядка на месте
         if self._ai_busy:
-            frame = self._get_anim_frame("spin", self._tick_counter // 2)
-            self._spawn_state_particles()
-            self.sprite_stage.set_frame(frame, self._facing_left, offset_y=0)
-            return
-
-        # Активный прыжок (Spin-Dash дуга вверх и обратно ровно на место)
-        if self._jump_ticks > 0:
-            self._jump_ticks -= 1
-            progress = 1.0 - (self._jump_ticks / max(1, self._jump_total))
-            arc_y = -int(round(math.sin(progress * math.pi) * 28))
-            frame = self._get_anim_frame("spin", self._tick_counter // 2)
+            frame = self._get_anim_frame(spin_group, self._tick_counter // 2)
             self._spawn_state_particles()
             self.sprite_stage.set_frame(
-                frame, self._facing_left, offset_y=arc_y
+                frame, self._facing_left, offset_y=0, super_aura=is_super
             )
             return
 
-        # Смена автономного поведения по таймеру
+        # 2. Активный прыжок по параболе (синий или золотой Spin-Dash)
+        if self._jump_ticks > 0:
+            self._jump_ticks -= 1
+            progress = 1.0 - (self._jump_ticks / max(1, self._jump_total))
+            arc_y = -int(round(math.sin(progress * math.pi) * 30))
+            frame = self._get_anim_frame(spin_group, self._tick_counter // 2)
+            self._spawn_state_particles()
+            self.sprite_stage.set_frame(
+                frame, self._facing_left, offset_y=arc_y, super_aura=is_super
+            )
+            return
+
+        # 3. Переход к следующему состоянию
         if not self._dragging and self._state_ticks >= self._state_duration:
             self._choose_next_behavior()
 
         offset_y = 0
-        if self._state == "run":
+        em_progress = -1.0
+        super_aura = is_super
+
+        if self._state == "transform":
+            em_progress = min(
+                1.0, self._state_ticks / max(1, self._state_duration)
+            )
+            self._emerald_angle += 0.14 + em_progress * 0.24
+            super_aura = True
+            offset_y = -int(round(em_progress * 10))
+            flash_super = em_progress > 0.65 and (self._tick_counter % 4) < 2
+            grp = "super_idle" if flash_super else "powerup"
+            frame = self._get_anim_frame(grp, 0)
+        elif self._state == "super_hover":
+            offset_y = -8 + int(round(math.sin(self._tick_counter * 0.18) * 5))
+            frame = self._get_anim_frame("super_idle", 0)
+        elif self._state == "super_fly":
+            if self._settings_mgr.settings.roam_enabled:
+                self._move_roaming()
+            offset_y = -10 + int(
+                round(math.sin(self._tick_counter * 0.25) * 4)
+            )
+            frame = self._get_anim_frame("super_fly", 0)
+        elif self._state == "super_dash":
+            if self._settings_mgr.settings.roam_enabled:
+                self._move_roaming()
+            frame = self._get_anim_frame("super_spin", self._tick_counter // 2)
+        elif self._state == "run":
             if self._settings_mgr.settings.roam_enabled:
                 self._move_roaming()
             frame = self._get_anim_frame("run", self._tick_counter // 3)
@@ -659,20 +919,38 @@ class CharacterWidget(QWidget):
         elif self._state == "ring":
             offset_y = int(round(math.sin(self._tick_counter * 0.2) * 2))
             frame = self._get_anim_frame("idle", 3)
+        elif self._state == "chili":
+            offset_y = -int(
+                round(abs(math.sin(self._tick_counter * 0.28)) * 3)
+            )
+            frame = self._get_anim_frame("chili", 0)
+        elif self._state == "victory":
+            offset_y = int(round(math.sin(self._tick_counter * 0.22) * 2))
+            frame = self._get_anim_frame("victory", 0)
+        elif self._state == "stretch":
+            offset_y = int(round(math.sin(self._tick_counter * 0.14) * -2))
+            frame = self._get_anim_frame("stretch", 0)
+        elif self._state == "wave":
+            offset_y = int(round(math.sin(self._tick_counter * 0.24) * 2))
+            frame = self._get_anim_frame("wave", 0)
         elif self._state == "yawn":
             frame = self._get_anim_frame("yawn", 0)
         elif self._state == "nap":
             offset_y = int(round(math.sin(self._tick_counter * 0.08) * 1.5))
             frame = self._get_anim_frame("nap", 0)
         else:
-            # Спокойная стойка с редким подмигиванием и дыханием
             blink = 1 if (self._tick_counter % 85) in (0, 1, 2) else 0
             offset_y = int(round(math.sin(self._tick_counter * 0.14) * 1.5))
             frame = self._get_anim_frame("idle", blink)
 
         self._spawn_state_particles()
         self.sprite_stage.set_frame(
-            frame, self._facing_left, offset_y=offset_y
+            frame,
+            self._facing_left,
+            offset_y=offset_y,
+            super_aura=super_aura,
+            emerald_progress=em_progress,
+            emerald_angle=self._emerald_angle,
         )
 
     def _submit_ai_prompt(self) -> None:
@@ -682,10 +960,11 @@ class CharacterWidget(QWidget):
         if not text:
             return
         self.chat_input.clear()
+        self.hide_chat_bar()
         self.ai_prompt_submitted.emit(text)
 
     def set_chat_busy(self, busy: bool) -> None:
-        """Переключает состояние строки ИИ-чата на время запроса."""
+        """Переключает состояние ИИ-чата на время запроса."""
         self._ai_busy = busy
         self.send_btn.setEnabled(not busy)
         self.chat_input.setEnabled(not busy)
@@ -693,12 +972,15 @@ class CharacterWidget(QWidget):
         if busy:
             self._enter_state("ai_think", 999)
         else:
-            self._enter_state("idle", 120)
+            nxt = "super_hover" if self._super_ticks > 0 else "victory"
+            self._enter_state(nxt, 95)
 
     def set_pose(self, pose: str) -> None:
         """Устанавливает конкретную позу/состояние анимации."""
-        if pose in ("idle", "ring", "tap", "yawn", "nap", "run", "dash"):
-            self._enter_state(pose, 110)
+        if pose == "transform":
+            self.trigger_super_sonic(announce=False)
+        else:
+            self._enter_state(pose, 100)
 
     def _apply_scale_geometry(
         self, scale: float, keep_anchor: bool = True
@@ -709,7 +991,7 @@ class CharacterWidget(QWidget):
 
         clamped = clamp_scale(scale)
         self._sprite_size = int(round(self.BASE_SPRITE_SIZE * clamped))
-        stage_w = max(220, self._sprite_size + 56)
+        stage_w = max(230, self._sprite_size + 66)
         stage_h = self._sprite_size + self.JUMP_HEADROOM
 
         self.sprite_stage.setFixedSize(stage_w, stage_h)
@@ -793,8 +1075,9 @@ class CharacterWidget(QWidget):
             and duration_ms > 0
         ):
             return
-        if not self._ai_busy:
-            self._enter_state("idle", 120)
+        if not self._ai_busy and self._state != "transform":
+            nxt = "super_hover" if self._super_ticks > 0 else "victory"
+            self._enter_state(nxt, 95)
         self._bubble_timer.stop()
         if self._fade_anim is not None:
             self._fade_anim.stop()
@@ -881,7 +1164,10 @@ class CharacterWidget(QWidget):
             ):
                 return
             self._dragging = True
-            self._enter_state("idle", 100)
+            self._single_click_timer.stop()
+            if self._state != "transform":
+                nxt = "super_hover" if self._super_ticks > 0 else "idle"
+                self._enter_state(nxt, 100)
             self.sprite_stage.setCursor(Qt.CursorShape.ClosedHandCursor)
             self.move(cur - self._drag_offset)
             event.accept()
@@ -892,6 +1178,12 @@ class CharacterWidget(QWidget):
                 self._settings_mgr.settings.pos_x = self.x()
                 self._settings_mgr.settings.pos_y = self.y()
                 self._settings_mgr.save()
+            else:
+                # Клик по спрайту Соника -> открыть/закрыть строку ИИ-чата
+                local_pos = event.position().toPoint()
+                s_pos = self.sprite_stage.mapFrom(self, local_pos)
+                if self.sprite_stage.rect().contains(s_pos):
+                    self._single_click_timer.start(220)
             self._drag_offset = None
             self._press_global = None
             self._dragging = False
@@ -900,6 +1192,7 @@ class CharacterWidget(QWidget):
 
     def mouseDoubleClickEvent(self, event: QMouseEvent) -> None:
         if event.button() == Qt.MouseButton.LeftButton:
+            self._single_click_timer.stop()
             self.say(pick_joke(), duration_ms=4500, bounce=True)
             event.accept()
 
@@ -908,6 +1201,18 @@ class CharacterWidget(QWidget):
         self._menu_open = True
         menu = QMenu(self)
         menu.setStyleSheet(MENU_QSS)
+
+        act_chat = QAction(">  СПРОСИТЬ У СОНИКА (ИИ)", menu)
+        act_chat.triggered.connect(self.show_chat_bar)
+        menu.addAction(act_chat)
+
+        act_super = QAction("★  СУПЕР СОНИК (7 ИЗУМРУДОВ)", menu)
+        act_super.triggered.connect(
+            lambda: self.trigger_super_sonic(announce=True)
+        )
+        menu.addAction(act_super)
+
+        menu.addSeparator()
 
         act_run = QAction("▶  ВЫПОЛНИТЬ КОМАНДУ", menu)
         act_run.triggered.connect(self.run_requested.emit)
@@ -1077,6 +1382,7 @@ class CharacterWidget(QWidget):
         self._settings_mgr.settings.name = "Соник"
         self._settings_mgr.settings.image_path = ""
         self._settings_mgr.settings.scale = 1.0
+        self._super_ticks = 0
         self._apply_scale_geometry(1.0, keep_anchor=True)
         self._settings_mgr.settings.pos_x = self.x()
         self._settings_mgr.settings.pos_y = self.y()
