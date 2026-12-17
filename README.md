@@ -19,9 +19,9 @@
 
 ## Паттерны проектирования
 
-1. **Command (Команда)** — абстрактный класс `BaseCommand` и подклассы `OpenFolderCommand`, `OpenFileCommand`, `ShutdownCommand`, `OpenUrlCommand` (`core/commands.py`).
-2. **Factory Method (Фабричный метод)** — `CommandFactory.create()` для создания экземпляров команд по `CommandType` (`core/commands.py`).
-3. **Observer (Наблюдатель)** — сигналы и слоты `PyQt6` (`pyqtSignal`), связывающие виджет персонажа, окна команд и трей через координатор `DesktopAssistantApp` (`main.py`).
+1. **Command (Команда)** - абстрактный класс `BaseCommand` и подклассы `OpenFolderCommand`, `OpenFileCommand`, `ShutdownCommand`, `OpenUrlCommand` (`core/commands.py`).
+2. **Factory Method (Фабричный метод)** - `CommandFactory.create()` для создания экземпляров команд по `CommandType` (`core/commands.py`).
+3. **Observer (Наблюдатель)** - сигналы и слоты `PyQt6` (`pyqtSignal`), связывающие виджет персонажа, окна команд и трей через координатор `DesktopAssistantApp` (`main.py`).
 
 ## Установка и запуск
 
