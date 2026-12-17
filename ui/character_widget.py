@@ -79,12 +79,13 @@ class CharacterWidget(QWidget):
             "  color: #FFFFFF;"
             "  border: 2px solid #38BDF8;"
             "  border-radius: 12px;"
-            "  padding: 8px 12px;"
+            "  padding: 10px 14px;"
             "  font-family: 'Segoe UI';"
             "  font-size: 9pt;"
             "  font-weight: bold;"
             "}"
         )
+        self.speech_label.setMinimumWidth(220)
         self.speech_label.hide()
         layout.addWidget(
             self.speech_label, alignment=Qt.AlignmentFlag.AlignHCenter
@@ -147,6 +148,7 @@ class CharacterWidget(QWidget):
             return
         self.speech_label.setText(text)
         self.speech_label.show()
+        self.speech_label.adjustSize()
         self.adjustSize()
         if bounce:
             self.play_bounce()
@@ -231,12 +233,17 @@ class CharacterWidget(QWidget):
         menu.setStyleSheet(
             "QMenu {"
             "  background-color: #FFFFFF;"
+            "  color: #0F172A;"
             "  border: 1px solid #CBD5E1;"
             "  padding: 4px;"
             "  font-family: 'Segoe UI';"
             "  font-size: 9.5pt;"
             "}"
-            "QMenu::item { padding: 6px 22px; border-radius: 4px; }"
+            "QMenu::item {"
+            "  color: #0F172A;"
+            "  padding: 6px 22px;"
+            "  border-radius: 4px;"
+            "}"
             "QMenu::item:selected { background-color: #2563EB; color: #FFF; }"
         )
 
