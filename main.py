@@ -84,7 +84,10 @@ class DesktopAssistantApp:
 
     def open_create_dialog(self) -> None:
         """Открывает модальное окно создания новой команды."""
-        dlg = CreateCommandDialog(self.command_manager, parent=self.character)
+        icon_path = self._base_dir / "assets" / "sonic_icon.png"
+        dlg = CreateCommandDialog(
+            self.command_manager, parent=None, icon_path=icon_path
+        )
         if dlg.exec():
             self.character.say(
                 "Новая команда сохранена! Можем запускать!",
@@ -93,7 +96,10 @@ class DesktopAssistantApp:
 
     def open_run_dialog(self) -> None:
         """Открывает модальное окно выбора и выполнения команд."""
-        dlg = RunCommandDialog(self.command_manager, parent=self.character)
+        icon_path = self._base_dir / "assets" / "sonic_icon.png"
+        dlg = RunCommandDialog(
+            self.command_manager, parent=None, icon_path=icon_path
+        )
         dlg.command_executed.connect(self._on_command_executed)
         dlg.exec()
 
