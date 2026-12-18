@@ -47,7 +47,9 @@ from core.commands import BaseCommand
 from core.phrases import pick_joke
 from core.storage import SettingsManager, clamp_scale
 
-RETRO_FONT = "'Consolas', 'Courier New', monospace"
+RETRO_FONT = (
+    "'Consolas', 'DejaVu Sans Mono', 'Ubuntu Mono', 'Courier New', monospace"
+)
 
 CHAOS_EMERALDS = [
     QColor("#EF4444"),  # Красный

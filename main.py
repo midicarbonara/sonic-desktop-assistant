@@ -1,5 +1,6 @@
 """Точка входа десктопного помощника Соника (связка Observer + ИИ-чат)."""
 
+import os
 from pathlib import Path
 import sys
 from typing import List, Optional
@@ -266,8 +267,20 @@ class DesktopAssistantApp:
         self._qt_app.quit()
 
 
+def _configure_linux_qt_platform() -> None:
+    """На Linux Wayland включает xcb (XWayland) для перемещения окна."""
+    if (
+        sys.platform.startswith("linux")
+        and "QT_QPA_PLATFORM" not in os.environ
+        and os.environ.get("WAYLAND_DISPLAY")
+        and os.environ.get("DISPLAY")
+    ):
+        os.environ["QT_QPA_PLATFORM"] = "xcb"
+
+
 def main() -> None:
     """Запускает графическое приложение PyQt6."""
+    _configure_linux_qt_platform()
     app = QApplication(sys.argv)
     base_dir = Path(__file__).resolve().parent
     assistant = DesktopAssistantApp(app, base_dir)

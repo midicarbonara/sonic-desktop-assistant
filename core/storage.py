@@ -3,6 +3,8 @@
 from dataclasses import asdict, dataclass
 import json
 from pathlib import Path
+import shutil
+import sys
 from typing import List, Optional
 
 from core.command_types import CommandType
@@ -140,6 +142,20 @@ class CommandManager:
         """Добавляет стартовый набор команд при первом запуске."""
         if self._commands:
             return
+        if sys.platform.startswith("win"):
+            app_name, app_cmd = "Калькулятор Windows", "calc"
+        else:
+            app_name, app_cmd = "Калькулятор Linux", "xcalc"
+            for candidate in (
+                "gnome-calculator",
+                "kcalc",
+                "galculator",
+                "xcalc",
+                "firefox",
+            ):
+                if shutil.which(candidate):
+                    app_cmd = candidate
+                    break
         defaults = [
             CommandFactory.create(
                 "Открыть папку проекта",
@@ -152,9 +168,9 @@ class CommandManager:
                 "https://e.sfu-kras.ru/",
             ),
             CommandFactory.create(
-                "Калькулятор Windows",
+                app_name,
                 CommandType.LAUNCH_APP,
-                "calc",
+                app_cmd,
             ),
             CommandFactory.create(
                 "Напоминание (5 сек)",

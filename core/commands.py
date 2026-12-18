@@ -1,13 +1,39 @@
-"""Паттерны Command и Factory Method для выполнения действий помощника."""
+"""Паттерны Command и Factory Method (кроссплатформенно: Windows и Linux)."""
 
 from abc import ABC, abstractmethod
 import ctypes
 import os
+import shlex
+import shutil
 import subprocess
-from typing import Dict, Tuple
+import sys
+from typing import Dict, List, Tuple
 import webbrowser
 
 from core.command_types import CommandType
+
+
+def _is_windows() -> bool:
+    return sys.platform.startswith("win")
+
+
+def _is_linux() -> bool:
+    return sys.platform.startswith("linux")
+
+
+def _open_path_in_os(path: str) -> None:
+    """Открывает папку или файл системным средством ОС."""
+    if _is_windows():
+        os.startfile(path)  # type: ignore[attr-defined]
+    elif _is_linux():
+        subprocess.Popen(["xdg-open", path])
+    else:
+        subprocess.Popen(["open", path])
+
+
+def _delay_to_linux_minutes(delay_seconds: int) -> int:
+    """Переводит секунды в целые минуты (минимум 1) для Linux shutdown."""
+    return max(1, (delay_seconds + 59) // 60)
 
 
 class BaseCommand(ABC):
@@ -37,7 +63,7 @@ class BaseCommand(ABC):
 
 
 class OpenFolderCommand(BaseCommand):
-    """Команда открытия выбранной папки в проводнике ОС."""
+    """Команда открытия выбранной папки в файловом менеджере ОС."""
 
     command_type = CommandType.OPEN_FOLDER
 
@@ -49,8 +75,8 @@ class OpenFolderCommand(BaseCommand):
 
     def execute(self) -> str:
         self.validate()
-        os.startfile(self.option)  # type: ignore[attr-defined]
-        return f"Папка открыта со скоростью света: {self.option}"
+        _open_path_in_os(self.option)
+        return f"Папка открыта: {self.option}"
 
 
 class OpenFileCommand(BaseCommand):
@@ -66,7 +92,7 @@ class OpenFileCommand(BaseCommand):
 
     def execute(self) -> str:
         self.validate()
-        os.startfile(self.option)  # type: ignore[attr-defined]
+        _open_path_in_os(self.option)
         return f"Файл запущен: {os.path.basename(self.option)}"
 
 
@@ -93,7 +119,7 @@ class OpenUrlCommand(BaseCommand):
 
 
 class LaunchAppCommand(BaseCommand):
-    """Команда запуска программы (имя команды Windows или путь к .exe)."""
+    """Команда запуска программы (имя утилиты или путь к исполняемому)."""
 
     command_type = CommandType.LAUNCH_APP
 
@@ -102,15 +128,22 @@ class LaunchAppCommand(BaseCommand):
             raise ValueError("Введите название команды.")
         if not self.option:
             raise ValueError(
-                "Укажите программу (например, calc, notepad или путь к .exe)."
+                "Укажите программу (например, calc, firefox или путь)."
             )
 
     def execute(self) -> str:
         self.validate()
-        if os.path.isfile(self.option):
-            os.startfile(self.option)  # type: ignore[attr-defined]
+        if _is_windows():
+            if os.path.isfile(self.option):
+                os.startfile(self.option)  # type: ignore[attr-defined]
+            else:
+                subprocess.Popen(self.option, shell=True)
         else:
-            subprocess.Popen(self.option, shell=True)
+            if os.path.isfile(self.option):
+                subprocess.Popen([self.option])
+            else:
+                parts = shlex.split(self.option)
+                subprocess.Popen(parts)
         return f"Программа запущена: {self.option}"
 
 
@@ -155,7 +188,7 @@ class ReminderCommand(BaseCommand):
 
 
 class LockPcCommand(BaseCommand):
-    """Команда мгновенной блокировки экрана Windows."""
+    """Команда мгновенной блокировки экрана (Windows и Linux)."""
 
     command_type = CommandType.LOCK_PC
 
@@ -165,12 +198,29 @@ class LockPcCommand(BaseCommand):
 
     def execute(self) -> str:
         self.validate()
-        ctypes.windll.user32.LockWorkStation()
-        return "Экран заблокирован — данные под защитой Соника!"
+        if _is_windows():
+            ctypes.windll.user32.LockWorkStation()
+            return "Экран заблокирован — данные под защитой Шэдоу."
+        if _is_linux():
+            lockers: List[List[str]] = [
+                ["loginctl", "lock-session"],
+                ["xdg-screensaver", "lock"],
+                ["gnome-screensaver-command", "-l"],
+                ["dm-tool", "lock"],
+                ["i3lock"],
+            ]
+            for cmd in lockers:
+                if shutil.which(cmd[0]):
+                    subprocess.Popen(cmd)
+                    return "Экран Linux заблокирован."
+            raise OSError(
+                "Не найдена утилита блокировки (loginctl/xdg-screensaver)."
+            )
+        raise OSError("Блокировка экрана не поддерживается на этой ОС.")
 
 
 class RestartCommand(BaseCommand):
-    """Команда отложенной перезагрузки компьютера в Windows."""
+    """Команда отложенной перезагрузки компьютера (Windows и Linux)."""
 
     command_type = CommandType.RESTART
 
@@ -197,18 +247,22 @@ class RestartCommand(BaseCommand):
     def execute(self) -> str:
         self.validate()
         delay = self.get_delay_seconds()
-        subprocess.run(
-            ["shutdown", "/r", "/t", str(delay)],
-            check=True,
-        )
+        if _is_windows():
+            subprocess.run(["shutdown", "/r", "/t", str(delay)], check=True)
+            return (
+                f"Компьютер перезагрузится через {delay} сек. "
+                "Для отмены нажмите «Отменить выкл.»."
+            )
+        mins = _delay_to_linux_minutes(delay)
+        subprocess.run(["shutdown", "-r", f"+{mins}"], check=True)
         return (
-            f"Компьютер перезагрузится через {delay} сек. "
+            f"Перезагрузка Linux запланирована через {mins} мин. "
             "Для отмены нажмите «Отменить выкл.»."
         )
 
 
 class ShutdownCommand(BaseCommand):
-    """Команда отложенного выключения компьютера в Windows."""
+    """Команда отложенного выключения компьютера (Windows и Linux)."""
 
     command_type = CommandType.SHUTDOWN
 
@@ -235,20 +289,27 @@ class ShutdownCommand(BaseCommand):
     def execute(self) -> str:
         self.validate()
         delay = self.get_delay_seconds()
-        subprocess.run(
-            ["shutdown", "/s", "/t", str(delay)],
-            check=True,
-        )
+        if _is_windows():
+            subprocess.run(["shutdown", "/s", "/t", str(delay)], check=True)
+            return (
+                f"Компьютер выключится через {delay} сек. "
+                "Для отмены нажмите «Отменить выкл.»."
+            )
+        mins = _delay_to_linux_minutes(delay)
+        subprocess.run(["shutdown", "-h", f"+{mins}"], check=True)
         return (
-            f"Компьютер выключится через {delay} сек. "
+            f"Выключение Linux запланировано через {mins} мин. "
             "Для отмены нажмите «Отменить выкл.»."
         )
 
     @staticmethod
     def cancel_shutdown() -> str:
-        """Отменяет запланированное выключение/перезагрузку (shutdown /a)."""
-        subprocess.run(["shutdown", "/a"], check=False)
-        return "Таймер питания отменён! Продолжаем на сверхзвуке."
+        """Отменяет запланированное выключение/перезагрузку ОС."""
+        if _is_windows():
+            subprocess.run(["shutdown", "/a"], check=False)
+        else:
+            subprocess.run(["shutdown", "-c"], check=False)
+        return "Таймер питания отменён. Продолжаем работу."
 
 
 class CommandFactory:

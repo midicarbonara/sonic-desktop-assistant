@@ -3,6 +3,7 @@
 from pathlib import Path
 import tempfile
 import unittest
+from unittest.mock import patch
 
 from core.command_types import CommandType
 from core.commands import (
@@ -130,6 +131,46 @@ class SonicAssistantTestCase(unittest.TestCase):
         self.assertEqual(len(drawn), len(JOKE_PHRASES))
         for cmd_type in CommandType:
             self.assertTrue(pick_action_phrase(cmd_type))
+
+    def test_linux_command_execution_paths(self) -> None:
+        with tempfile.TemporaryDirectory() as tmp:
+            folder_cmd = CommandFactory.create(
+                "Папка", CommandType.OPEN_FOLDER, tmp
+            )
+            sd_cmd = CommandFactory.create(
+                "Выкл", CommandType.SHUTDOWN, "30"
+            )
+            rs_cmd = CommandFactory.create(
+                "Рестарт", CommandType.RESTART, "90"
+            )
+            lock_cmd = CommandFactory.create(
+                "Блок", CommandType.LOCK_PC, ""
+            )
+
+            with patch("core.commands.sys.platform", "linux"), patch(
+                "core.commands.subprocess.Popen"
+            ) as mock_popen, patch(
+                "core.commands.subprocess.run"
+            ) as mock_run, patch(
+                "core.commands.shutil.which",
+                side_effect=lambda name: "/usr/bin/loginctl"
+                if name == "loginctl"
+                else None,
+            ):
+                folder_cmd.execute()
+                mock_popen.assert_any_call(["xdg-open", tmp])
+
+                lock_cmd.execute()
+                mock_popen.assert_any_call(["loginctl", "lock-session"])
+
+                sd_cmd.execute()
+                mock_run.assert_any_call(["shutdown", "-h", "+1"], check=True)
+
+                rs_cmd.execute()
+                mock_run.assert_any_call(["shutdown", "-r", "+2"], check=True)
+
+                ShutdownCommand.cancel_shutdown()
+                mock_run.assert_any_call(["shutdown", "-c"], check=False)
 
 
 if __name__ == "__main__":

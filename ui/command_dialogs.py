@@ -26,7 +26,9 @@ from core.command_types import CommandType
 from core.commands import BaseCommand, CommandFactory, ShutdownCommand
 from core.storage import CommandManager
 
-RETRO_FONT = "'Consolas', 'Courier New', monospace"
+RETRO_FONT = (
+    "'Consolas', 'DejaVu Sans Mono', 'Ubuntu Mono', 'Courier New', monospace"
+)
 
 DIALOG_QSS = (
     "QDialog {"
@@ -211,7 +213,7 @@ def _format_card_detail(cmd: BaseCommand) -> str:
     if cmd.command_type == CommandType.RESTART:
         return f"ТАЙМЕР РЕСТАРТА: {cmd.option or '30'} СЕК."
     if cmd.command_type == CommandType.LOCK_PC:
-        return "БЛОКИРОВКА ЭКРАНА WINDOWS (WIN+L)"
+        return "МГНОВЕННАЯ БЛОКИРОВКА ЭКРАНА ОС"
     if cmd.command_type == CommandType.REMINDER:
         return f"НАПОМИНАНИЕ: {cmd.option}"
     detail = cmd.option
@@ -378,14 +380,14 @@ class CreateCommandDialog(QDialog):
                 "Откроет указанную страницу в основном браузере."
             )
         elif cmd_type == CommandType.LAUNCH_APP:
-            self.option_label.setText("> ПРОГРАММА ИЛИ ПУТЬ К .EXE")
+            self.option_label.setText("> ПРОГРАММА ИЛИ ПУТЬ К ФАЙЛУ")
             self.option_edit.setPlaceholderText(
-                "Например: calc, notepad, mspaint или путь к .exe"
+                "Например: calc, firefox, gnome-calculator или путь"
             )
             self.option_edit.setText("")
             self.browse_btn.show()
             self.hint_label.setText(
-                "Запустит системную утилиту (calc, notepad) или любой .exe."
+                "Запустит системную утилиту (calc, firefox, code) или файл."
             )
         elif cmd_type == CommandType.REMINDER:
             self.option_label.setText("> ВРЕМЯ И ТЕКСТ (СЕК: СООБЩЕНИЕ)")
@@ -402,7 +404,7 @@ class CreateCommandDialog(QDialog):
             self.option_edit.hide()
             self.browse_btn.hide()
             self.hint_label.setText(
-                "Мгновенно заблокирует экран Windows (аналог Win+L)."
+                "Мгновенно заблокирует экран ОС (Windows или Linux)."
             )
         elif cmd_type == CommandType.RESTART:
             self.option_label.setText("> ЗАДЕРЖКА ПЕРЕЗАГРУЗКИ (СЕК)")
@@ -429,7 +431,7 @@ class CreateCommandDialog(QDialog):
             path = QFileDialog.getExistingDirectory(self, "Выберите папку")
         elif cmd_type == CommandType.LAUNCH_APP:
             path, _ = QFileDialog.getOpenFileName(
-                self, "Выберите программу", "", "Программы (*.exe);;Все (*.*)"
+                self, "Выберите программу", "", "Все файлы (*)"
             )
         else:
             path, _ = QFileDialog.getOpenFileName(self, "Выберите файл")
